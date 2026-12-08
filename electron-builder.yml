@@ -1,0 +1,53 @@
+# Packaging for Windows, macOS, and Linux. Run with `pnpm dist` after `pnpm build`.
+appId: dev.stash.vault
+productName: Stash
+copyright: GPL-3.0-only
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+# Tray icons and the app mark are loaded from process.resourcesPath (src/main/index.ts).
+extraResources:
+  - from: resources
+    to: .
+    filter: ['*.png', '*.svg']
+asar: true
+asarUnpack:
+  - '**/*.node'
+npmRebuild: true
+# Reproducible output: no build-machine timestamps or paths in the archive names.
+artifactName: '${productName}-${version}-${os}-${arch}.${ext}'
+
+# Electron Fuses: flipped in the binary at package time, so they cannot be turned back on by
+# flags or environment variables. Stops anyone who can run as the user from starting the app as
+# plain Node or attaching an inspector while the vault is unlocked.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+  enableCookieEncryption: true
+  resetAdHocDarwinSignature: true
+
+linux:
+  target: [AppImage, deb]
+  category: Utility
+  maintainer: Stash contributors
+  synopsis: Offline encrypted vault for .env secrets, API keys, and passwords
+  icon: resources/icon.svg
+mac:
+  target: [dmg, zip]
+  category: public.app-category.developer-tools
+  # Unsigned first release: ad-hoc signed only (PRODUCT.md).
+  identity: null
+win:
+  target: [nsis]
+nsis:
+  oneClick: false
+  perMachine: false
+publish: null
