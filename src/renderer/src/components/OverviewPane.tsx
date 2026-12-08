@@ -195,7 +195,7 @@ function Health({ stats }: { stats: OverviewStats }) {
             ),
             spoken: `${plural(health.staleKeys, 'key')} in ${plural(health.staleEnvs, 'environment')}`,
             tone: 'warn',
-            open: { view: 'api', filters: { stale90d: true } },
+            open: { view: 'all', filters: { stale90d: true } },
           }
         : {
             label: 'Every key rotated in the last 90 days',
@@ -325,13 +325,6 @@ function Facts({ totals }: { totals: OverviewStats['totals'] }) {
                 <Figure value={totals.projects} /> {unit(totals.projects, 'project')}
               </>
             ),
-            open:
-              totals.keys > 0
-                ? {
-                    view: 'api',
-                    spoken: `${plural(totals.keys, 'key')} across ${plural(totals.environments, 'environment')}.`,
-                  }
-                : undefined,
           },
           {
             label: 'Prod keys',
@@ -362,7 +355,7 @@ function Facts({ totals }: { totals: OverviewStats['totals'] }) {
             open:
               totals.prodKeys > 0
                 ? {
-                    view: 'api',
+                    view: 'all',
                     filters: { env: ['prod'] },
                     spoken: `${plural(totals.prodKeys, 'prod key')}.`,
                   }

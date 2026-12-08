@@ -51,14 +51,6 @@ export function NewControl({ onNewProject }: { onNewProject: () => void }) {
       </Button>
     )
   }
-  if (!searching && view === 'api') {
-    return (
-      <Button variant="outline" onClick={() => start({ kind: 'paste' })}>
-        <Plus aria-hidden="true" />
-        Paste .env
-      </Button>
-    )
-  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

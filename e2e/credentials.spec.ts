@@ -6,7 +6,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expectAccessible } from './a11y'
 import { launch } from './helpers'
-import { PASSWORD, confirmGroups, createVault, lockVault, newLogin, shot, unlock } from './journeys'
+import {
+  PASSWORD,
+  confirmGroups,
+  createVault,
+  goProjects,
+  lockVault,
+  newLogin,
+  shot,
+  unlock,
+} from './journeys'
 
 /** Re-types the two requested groups of a code shown on screen, then Continue. */
 async function saveShownCode(page: Page): Promise<string> {
@@ -127,9 +136,7 @@ test('export to a file, import it into another vault, a clashing project is rena
   ).toBeVisible()
   await expectAccessible(p2, 'import result')
   await p2.getByRole('button', { name: 'Close' }).click()
-  await expect(p2.getByRole('navigation', { name: 'Projects' })).toContainText(
-    'acme-api (imported)',
-  )
+  await expect(await goProjects(p2)).toContainText('acme-api (imported)')
   await two.app.close()
 })
 

@@ -10,6 +10,7 @@ import { Editor, inSheet, ProjectDialog } from '../components/Editors'
 import { primaryLabel } from '../components/EntryRow'
 import { ListPane, VIEW_TITLE } from '../components/ListPane'
 import { OverviewPane } from '../components/OverviewPane'
+import { ProjectsPane } from '../components/ProjectsPane'
 import { ProdConfirm } from '../components/ProdConfirm'
 import { AutolockBar } from '../components/AutolockBar'
 import { Rail } from '../components/Rail'
@@ -135,16 +136,16 @@ export function Shell() {
   const sheetEdit = s.mode === 'edit' && s.edit && inSheet(s.edit) ? s.edit : null
   const pane = sheetEdit ? (s.returnTo === 'edit' ? 'list' : s.returnTo) : s.mode
 
+  // Rail and Projects-page navigation: asks before leaving an unsaved edit (AC-33).
+  const guarded = (go: () => void) =>
+    s.guard(() => {
+      if (useVaultStore.getState().mode === 'edit') useVaultStore.getState().endEdit()
+      go()
+    })
+
   return (
     <SidebarProvider className="h-svh overflow-hidden">
-      <Rail
-        onNavigate={(go) =>
-          s.guard(() => {
-            if (useVaultStore.getState().mode === 'edit') useVaultStore.getState().endEdit()
-            go()
-          })
-        }
-      />
+      <Rail onNavigate={guarded} />
       <div className="shell-main">
         <AppHeader
           searchRef={searchRef}
@@ -161,6 +162,8 @@ export function Shell() {
           <DetailPane backLabel={listTitle} />
         ) : s.view === 'overview' && !s.q.trim() ? (
           <OverviewPane />
+        ) : s.view === 'projects' && !s.q.trim() ? (
+          <ProjectsPane onNavigate={guarded} onNewProject={() => setNewProject(true)} />
         ) : (
           <ListPane onPrimary={onPrimary} />
         )}

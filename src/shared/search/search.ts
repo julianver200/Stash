@@ -203,28 +203,33 @@ export function search(items: readonly Meta[], raw: string, chips: Chips = {}): 
 
 // ---- list views (no query) ----
 
-export type View = 'overview' | 'recent' | 'all' | 'login' | 'api' | 'note' | 'project'
+export type View = 'overview' | 'recent' | 'all' | 'login' | 'note' | 'projects' | 'project'
 export const RECENT_COUNT = 8
+
+const ms = (iso?: string) => (iso ? Date.parse(iso) || 0 : 0)
+
+/** An entry's latest activity: when it was added, edited, or copied, whichever is newest. */
+export const activityAt = (m: Meta): number =>
+  Math.max(ms(m.createdAt), ms(m.updatedAt), ms(m.lastCopiedAt))
 
 export function listView(items: readonly Meta[], v: { view: View; projectId?: string }): Row[] {
   const live = items.filter((m) => m.kind !== 'project')
   const rows = (ms: Meta[]) => ms.map((meta) => ({ rid: meta.id, meta }))
   switch (v.view) {
     case 'overview':
+    case 'projects': // the Projects page lists projects, not entries
       return []
     case 'recent':
       return rows(
         live
-          .filter((m) => m.lastCopiedAt && !m.damaged)
-          .sort((a, b) => Date.parse(b.lastCopiedAt!) - Date.parse(a.lastCopiedAt!))
+          .filter((m) => !m.damaged && !m.voidUntil)
+          .sort((a, b) => activityAt(b) - activityAt(a))
           .slice(0, RECENT_COUNT),
       )
     case 'all':
       return rows(live)
     case 'login':
       return rows(live.filter((m) => m.kind === 'login'))
-    case 'api':
-      return rows(live.filter((m) => m.kind === 'environment'))
     case 'note':
       return rows(live.filter((m) => m.kind === 'note'))
     case 'project':
@@ -280,7 +285,7 @@ export function applyFilters(
   })
 }
 
-export type SortKey = 'name' | 'edited' | 'lastCopied' | 'created'
+export type SortKey = 'activity' | 'name' | 'edited' | 'lastCopied' | 'created'
 
 export function displayTitle(m: Meta, items: readonly Meta[]): string {
   if (m.kind === 'environment') {
@@ -297,6 +302,8 @@ export function sortRows(rows: Row[], items: readonly Meta[], by: SortKey): Row[
   const desc = (a?: string, b?: string) => t(b) - t(a)
   const out = [...rows]
   switch (by) {
+    case 'activity':
+      return out.sort((a, b) => activityAt(b.meta) - activityAt(a.meta))
     case 'name':
       return out.sort((a, b) =>
         displayTitle(a.meta, items).localeCompare(displayTitle(b.meta, items), 'en', {
