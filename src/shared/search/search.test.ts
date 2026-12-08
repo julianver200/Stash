@@ -155,11 +155,27 @@ describe('chips and qualifiers (AC-49)', () => {
 })
 
 describe('list views, filters, sort (AC-47, AC-50, AC-51)', () => {
-  it('Recent lists up to 8 copied entries, newest first', () => {
-    expect(listView(ALL, { view: 'recent' }).map((r) => r.meta.id)).toEqual([gh.id, prod.id])
+  it('Recent lists entries by latest activity (added, edited, or copied), newest first', () => {
+    // gh copied 1 min ago, prod copied 5, runbook edited 10, mail edited 20, the rest edited 100.
+    // Projects and damaged entries are left out.
+    expect(listView(ALL, { view: 'recent' }).map((r) => r.meta.id)).toEqual([
+      gh.id,
+      prod.id,
+      runbook.id,
+      mail.id,
+      staging.id,
+      bdev.id,
+    ])
   })
-  it('API / Env lists environments; a project view lists only its environments', () => {
-    expect(listView(ALL, { view: 'api' })).toHaveLength(3)
+  it('Recent keeps at most 8 entries and skips entries in their undo window', () => {
+    const many = Array.from({ length: 10 }, (_, i) =>
+      env(acme, `e${i}`, [], { updatedAt: t(i + 1) }),
+    )
+    const gone = env(acme, 'gone', [], { updatedAt: t(0), voidUntil: t(-1) })
+    const rows = listView([...many, gone], { view: 'recent' })
+    expect(rows.map((r) => r.meta.name)).toEqual(['e0', 'e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7'])
+  })
+  it('a project view lists only its environments', () => {
     expect(listView(ALL, { view: 'project', projectId: billing.id }).map((r) => r.meta.id)).toEqual(
       [bdev.id],
     )

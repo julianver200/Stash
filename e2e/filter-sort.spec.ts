@@ -1,7 +1,15 @@
 import { expect, test } from '@playwright/test'
 import { expectAccessible } from './a11y'
 import { launch } from './helpers'
-import { addKeys, createVault, lockVault, newLogin, newProject, shot } from './journeys'
+import {
+  addKeys,
+  createVault,
+  lockVault,
+  newLogin,
+  newProject,
+  openProject,
+  shot,
+} from './journeys'
 
 // PRD P3-21 (AC-49 to AC-51): env:prod stripe finds every prod Stripe KEY; chips do the same;
 // All entries sorts by Last copied; a filter that leaves nothing says so.
@@ -13,10 +21,7 @@ test('qualifiers, chips, filters, and sort', async () => {
   await createVault(page)
   await newProject(page, 'acme-api')
   await addKeys(page, 'prod', [['STRIPE_SECRET_KEY', 'sk_prod']])
-  await page
-    .getByRole('button', { name: /acme-api/ })
-    .first()
-    .click()
+  await openProject(page, 'acme-api')
   await addKeys(page, 'staging', [['STRIPE_SECRET_KEY', 'sk_staging']])
   await newLogin(page, 'Stripe dashboard', 'ops', 'pw')
 

@@ -1,7 +1,6 @@
 // List mode (DESIGN.md Layout, search-field, filter-chips, filter-menu, sort-menu): one toolbar,
 // then one listbox. The search field and the listbox share the selected row as active descendant.
 import {
-  Braces,
   Check,
   ChevronDown,
   Clock,
@@ -51,12 +50,13 @@ export const VIEW_TITLE = {
   recent: 'Recent',
   all: 'All entries',
   login: 'Logins',
-  api: 'API / Env',
   note: 'Secure Notes',
+  projects: 'Projects',
   project: 'Project',
 } as const
 
 const SORT_LABEL: Record<SortKey, string> = {
+  activity: 'Latest activity',
   name: 'Name',
   edited: 'Last edited',
   lastCopied: 'Last copied',
@@ -76,7 +76,7 @@ export function useRows(): Row[] {
   return useMemo(() => {
     if (q.trim()) return search(items, q, chips)
     const base = listView(items, { view, projectId: projectId ?? undefined })
-    const by: SortKey = sort ?? (view === 'recent' ? 'lastCopied' : 'name')
+    const by: SortKey = sort ?? (view === 'recent' ? 'activity' : 'name')
     return sortRows(applyFilters(base, items, filters), items, by)
   }, [items, view, projectId, q, chips, filters, sort])
 }
@@ -188,7 +188,7 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
       ? [{ label: 'Damaged', clear: () => s.setFilters({ ...f, damaged: false }) }]
       : []),
   ]
-  const sortNow: SortKey = s.sort ?? (s.view === 'recent' ? 'lastCopied' : 'name')
+  const sortNow: SortKey = s.sort ?? (s.view === 'recent' ? 'activity' : 'name')
   const words = q.split(/\s+/).filter(Boolean).length
   const ad = selRow ? `opt-${selRow.rid}` : undefined
 
@@ -204,11 +204,11 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
     ? 'Matches across the whole vault. Esc clears the search.'
     : {
         overview: 'Your vault at a glance.',
-        recent: 'Values you copied, newest first.',
+        recent: 'Entries you added, edited, or copied, newest first.',
         all: 'Every login, environment, and note in the vault.',
         login: 'Saved sign-ins. Enter copies the password.',
-        api: 'Environments across your projects. Enter opens one.',
         note: 'Secure notes, written in Markdown.',
+        projects: '',
         project: '',
       }[s.view]
 
@@ -474,8 +474,8 @@ function EmptyList() {
     return (
       <EmptyState
         icon={Clock}
-        title="Nothing copied yet."
-        description="Values you copy show up here, newest first."
+        title="Nothing here yet."
+        description="Entries you add, edit, or copy show up here, newest first."
       />
     )
   }
@@ -494,13 +494,6 @@ function EmptyList() {
       why: 'Logins you save show up here.',
       label: 'New login',
       target: { kind: 'login' },
-    },
-    api: {
-      icon: Braces,
-      title: 'No environments yet.',
-      why: 'Environments from your projects show up here.',
-      label: 'Paste .env',
-      target: { kind: 'paste' },
     },
     note: {
       icon: FileText,

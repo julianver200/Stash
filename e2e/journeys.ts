@@ -96,11 +96,19 @@ export async function pasteEnv(page: Page, env: string, text: string): Promise<v
   await page.getByRole('tab', { name: /^Keys/ }).waitFor()
 }
 
-export async function openProject(page: Page, name: string): Promise<void> {
+/** Opens the Projects page from the rail and returns its list of projects. */
+export async function goProjects(page: Page) {
   await page
-    .getByRole('navigation', { name: 'Projects' })
-    .getByRole('button', { name: new RegExp(`^${name}`) })
+    .getByRole('navigation', { name: 'Vault' })
+    .getByRole('button', { name: 'Projects' })
     .click()
+  await page.getByRole('heading', { name: 'Projects', level: 1 }).waitFor()
+  return page.getByRole('list', { name: 'Projects' })
+}
+
+export async function openProject(page: Page, name: string): Promise<void> {
+  const list = await goProjects(page)
+  await list.getByRole('button', { name: new RegExp(`^(Pinned)?\\s*${name}`) }).click()
   await page.getByRole('heading', { name, level: 1 }).waitFor()
 }
 

@@ -2,7 +2,7 @@
 // the second lands on a Save or Create that is already disabled, so exactly one entry is created.
 import { expect, test } from '@playwright/test'
 import { launch } from './helpers'
-import { createVault } from './journeys'
+import { createVault, goProjects } from './journeys'
 
 test('a double-clicked Save or Create makes one entry, and a taken project name focuses its field', async () => {
   test.setTimeout(120_000)
@@ -27,7 +27,7 @@ test('a double-clicked Save or Create makes one entry, and a taken project name 
     .click()
   await expect(page.getByRole('listbox').getByRole('option', { name: /GitHub/ })).toHaveCount(1)
 
-  // Double-click Create in New project: one project in the Projects nav. The New menu with
+  // Double-click Create in New project: one project on the Projects page. The New menu with
   // Project lives in Recent (Logins offers only New login).
   await page.getByRole('button', { name: 'Recent' }).click()
   await page.getByRole('button', { name: 'New', exact: true }).click()
@@ -35,8 +35,7 @@ test('a double-clicked Save or Create makes one entry, and a taken project name 
   await page.getByLabel('Project name').fill('acme-api')
   await page.getByRole('button', { name: 'Create' }).dblclick()
   await page.getByRole('heading', { name: 'acme-api', level: 1 }).waitFor()
-  const projects = page.getByRole('navigation', { name: 'Projects' })
-  await expect(projects.getByRole('button', { name: /^acme-api/ })).toHaveCount(1)
+  await expect((await goProjects(page)).getByRole('button', { name: /acme-api/ })).toHaveCount(1)
 
   // A taken name is the name field's fault: its error shows there and focus moves to it.
   await page.getByRole('button', { name: 'Recent' }).click()
@@ -47,12 +46,10 @@ test('a double-clicked Save or Create makes one entry, and a taken project name 
   await expect(page.getByText('A project named acme-api already exists.')).toBeVisible()
   await expect(page.getByLabel('Project name')).toBeFocused()
   await expect(page.getByLabel('Project name')).toHaveAttribute('aria-invalid', 'true')
-  // Still one project; the open dialog hides the rail from the accessibility tree, so count it hidden.
-  await expect(
-    page
-      .getByRole('navigation', { name: 'Projects', includeHidden: true })
-      .getByRole('button', { name: /^acme-api/, includeHidden: true }),
-  ).toHaveCount(1)
+  // Still one project once the dialog is closed (a typed name asks before it is discarded).
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await expect((await goProjects(page)).getByRole('button', { name: /acme-api/ })).toHaveCount(1)
 
   await app.close()
 })

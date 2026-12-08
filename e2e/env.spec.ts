@@ -1,7 +1,15 @@
 import { expect, test, type ElectronApplication } from '@playwright/test'
 import { expectAccessible } from './a11y'
 import { launch } from './helpers'
-import { createVault, newProject, openProject, pasteEnv, pickOption, shot } from './journeys'
+import {
+  createVault,
+  goProjects,
+  newProject,
+  openProject,
+  pasteEnv,
+  pickOption,
+  shot,
+} from './journeys'
 
 const clip = (app: ElectronApplication) => app.evaluate(({ clipboard }) => clipboard.readText())
 
@@ -115,7 +123,7 @@ test('pin a project, move a KEY, and write a project note', async () => {
   await newProject(page, 'acme-api')
 
   // P3-16: pinned projects list first, with a pin icon.
-  const projects = page.getByRole('navigation', { name: 'Projects' }).getByRole('button')
+  const projects = (await goProjects(page)).getByRole('button')
   await expect(projects.first()).toContainText('acme-api')
   await projects.filter({ hasText: 'zeta' }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Pin' }).click()
@@ -148,7 +156,9 @@ test('pin a project, move a KEY, and write a project note', async () => {
   await page.getByRole('option', { name: /Environment: prod\b/ }).click()
   await expect(page.getByRole('tab', { name: 'Notes 1' })).toBeVisible()
   await page.getByRole('tab', { name: 'Notes 1' }).click()
-  await expect(page.getByText('Deploy checklist')).toBeVisible()
+  await expect(
+    page.getByRole('tabpanel', { name: 'Notes' }).getByText('Deploy checklist'),
+  ).toBeVisible()
   await shot(page, 's4-notes-tab')
   await expectAccessible(page, 'notes tab')
   await app.close()
