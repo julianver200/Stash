@@ -1,0 +1,138 @@
+// Lock screen (DESIGN.md components.lock-screen; PRD AC-3, AC-13, AC-14 notice).
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { AlertTriangle } from 'lucide-react'
+import { BrandMark } from '../components/BrandMark'
+import { Button } from '../components/ui/button'
+import { TextField } from '@/components/TextField'
+import { Figure } from '../components/Figure'
+import { Progress } from '../components/ui/progress'
+import { announce, api, has } from '../lib/api'
+import { useAppStore } from '../stores/useAppStore'
+import { Recovery } from './Recovery'
+import { STILL_WORKING } from '../lib/useSubmit'
+
+const BACKOFF = 'Too many attempts.'
+const WRONG = "That password didn't unlock this vault. Try again, or use your recovery code."
+
+export function Unlock() {
+  const status = useAppStore((s) => s.status)
+  const refresh = useAppStore((s) => s.refresh)
+  const show = useAppStore((s) => s.show)
+  const [pw, setPw] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [wait, setWait] = useState(status?.backoffSeconds ?? 0)
+  const [busy, setBusy] = useState(false)
+  const [slow, setSlow] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  const [recovering, setRecovering] = useState(false)
+
+  useEffect(() => {
+    if (wait <= 0) return
+    const t = window.setTimeout(() => setWait((w) => w - 1), 1000)
+    return () => window.clearTimeout(t)
+  }, [wait])
+
+  useEffect(() => {
+    if (wait === 0 && err === BACKOFF) setErr(null)
+  }, [wait, err])
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!pw || busy || wait > 0) return
+    setBusy(true)
+    const slowTimer = window.setTimeout(() => setSlow(true), 1000)
+    const r = await api.vaultUnlock({ password: pw })
+    window.clearTimeout(slowTimer)
+    setBusy(false)
+    setSlow(false)
+    if (r.ok) {
+      setPw('')
+      await refresh()
+      return
+    }
+    switch (r.code) {
+      case 'WRONG_PASSWORD': {
+        setErr(WRONG)
+        setPw('')
+        field.current?.focus()
+        // The next attempt is delayed (AC-3); keep Unlock disabled until it may run.
+        const st = await api.vaultStatus({})
+        if (st.ok) setWait(st.data.backoffSeconds)
+        break
+      }
+      case 'BACKOFF': {
+        const s = r.detail?.['seconds'] ?? 1
+        setWait(s)
+        setErr(BACKOFF)
+        break
+      }
+      case 'CORRUPT_VAULT':
+      case 'NOT_A_VAULT':
+        show('damaged')
+        break
+      case 'NEWER_VERSION':
+        show('newer')
+        break
+      case 'MIGRATION_FAILED':
+        setErr("Stash couldn't update this vault. Nothing was changed.")
+        break
+      case 'BUSY':
+        // Another vault call is still running; nothing failed, so say so without an error (#29).
+        announce(STILL_WORKING)
+        break
+      default:
+        setErr("That isn't available right now.")
+    }
+  }
+
+  if (recovering) return <Recovery onBack={() => setRecovering(false)} />
+
+  // Any running delay shows its countdown, whether it came from BACKOFF or after a wrong password.
+  const backoff = wait > 0
+
+  return (
+    <div className="lock">
+      <form className="lockcard" onSubmit={submit} aria-busy={busy}>
+        {slow && <Progress label="Unlocking" />}
+        <BrandMark />
+        <h1>Unlock Stash</h1>
+        {status?.lastLock?.discardedEdit && (
+          <div className="notice">
+            <AlertTriangle className="i" aria-hidden="true" />
+            <span>Stash locked while you were editing. Unsaved changes were discarded.</span>
+          </div>
+        )}
+        <TextField
+          ref={field}
+          label="Master password"
+          placeholder="Master password"
+          type="password"
+          autoFocus
+          value={pw}
+          error={err === BACKOFF ? null : err}
+          {...(backoff ? { 'aria-describedby': 'unlock-backoff' } : {})}
+          onChange={(e) => setPw(e.target.value)}
+        />
+        {backoff && (
+          <p className="errt" id="unlock-backoff">
+            Too many attempts. Try again in <Figure value={wait} tone="danger" /> s.
+          </p>
+        )}
+        <Button
+          type="submit"
+          variant="default"
+          size="lg"
+          className="w-full"
+          disabled={!pw || busy || wait > 0}
+        >
+          {slow ? 'Unlocking…' : 'Unlock'}
+        </Button>
+        {has('vaultUnlockRecovery') && (
+          <button type="button" className="link" onClick={() => setRecovering(true)}>
+            Forgot password? Use your recovery code
+          </button>
+        )}
+      </form>
+    </div>
+  )
+}

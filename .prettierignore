@@ -1,0 +1,29 @@
+# AI filesystem and design workspace (local only)
+.agents/
+.grok/
+.cursor/
+.ai-filesystem-updates/
+.impeccable/
+.playwright-cli/
+AGENTS.md
+DESIGN.md
+PRODUCT.md
+docs/
+plans/
+references/
+templates/
+workflows/
+scripts/design/
+scripts/*.py
+scripts/*.sh
+scripts/*.txt
+README.md
+resources/
+
+# Build output
+out/
+dist/
+test-results/
+playwright-report/
+pnpm-lock.yaml
+pnpm-workspace.yaml

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Stash</title>
+  <!-- Colours (DESIGN.md, App icon & tray; Cloud & Slate Blue, 2026-12-01): tile #334155, edge #475569, hatch #CBD5E1 on #E2E8F0, hatch edge #94A3B8, cap #F7F9FB -->
+  <defs>
+    <clipPath id="tile"><rect width="1024" height="1024" rx="225"/></clipPath>
+    <pattern id="hatch" width="36" height="36" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="36" height="36" fill="#E2E8F0"/>
+      <rect width="13" height="36" fill="#CBD5E1"/>
+    </pattern>
+  </defs>
+  <rect width="1024" height="1024" rx="225" fill="#334155"/>
+  <rect x="8" y="8" width="1008" height="1008" rx="218" fill="none" stroke="#475569" stroke-width="16"/>
+  <g clip-path="url(#tile)">
+    <g transform="rotate(-30 512 512)">
+      <rect x="-240" y="490" width="1504" height="250" fill="url(#hatch)"/>
+      <rect x="-240" y="490" width="1504" height="250" fill="none" stroke="#94A3B8" stroke-width="8"/>
+    </g>
+  </g>
+  <circle cx="716" cy="222" r="92" fill="#F7F9FB"/>
+  <circle cx="716" cy="222" r="63" fill="none" stroke="#CBD5E1" stroke-width="14"/>
+</svg>

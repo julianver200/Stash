@@ -1,0 +1,1627 @@
+/* App styles, ported from the reference prototype .impeccable/mocks/prototype-app-shell.html
+   (DESIGN.md is the source of truth; colours come only from tokens.css). */
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import './tokens.css';
+@import '@fontsource-variable/archivo';
+@import '@fontsource/archivo-narrow/600.css';
+@import '@fontsource-variable/jetbrains-mono';
+@import './stash.css';
+
+@custom-variant dark (&:is(.dark *));
+
+/* shadcn/ui layer (owner decision 2026-12-01): shadcn variables are aliases of the DESIGN.md tokens, so
+   components restyle through the one palette and switch themes with :root.dark. tokens.css stays generated.
+   Utilities inline these through @theme inline; hand-written CSS keeps reading --color-* directly, so
+   shadcn's "accent" (a hover wash) never shadows the token --color-accent (vault blue). */
+:root {
+  --background: var(--color-surface);
+  --foreground: var(--color-ink);
+  --card: var(--color-surface);
+  --card-foreground: var(--color-ink);
+  --popover: var(--color-surface);
+  --popover-foreground: var(--color-ink);
+  --primary: var(--color-primary);
+  --primary-foreground: var(--color-on-primary);
+  --secondary: var(--color-accent-soft);
+  --secondary-foreground: var(--color-ink);
+  --muted: var(--color-surface-hover);
+  --muted-foreground: var(--color-ink-muted);
+  --accent: var(--color-surface-hover);
+  --accent-foreground: var(--color-ink);
+  --destructive: var(--color-danger);
+  --border: var(--color-ground-line);
+  --input: var(--color-control-border);
+  --ring: var(--color-focus);
+  --radius: 6px;
+  --sidebar: var(--color-rail);
+  --sidebar-foreground: var(--color-rail-text);
+  --sidebar-primary: var(--color-primary);
+  --sidebar-primary-foreground: var(--color-on-primary);
+  --sidebar-accent: var(--color-rail-active);
+  --sidebar-accent-foreground: var(--color-rail-text);
+  --sidebar-border: var(--color-rail-line);
+  --sidebar-ring: var(--color-focus);
+  /* chart series: vault blue, then the quiet control-border line */
+  --chart-1: var(--color-accent);
+  --chart-2: var(--color-control-border);
+}
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  /* DESIGN.md Shapes: strip 4, control 6, shell 12 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 12px;
+  --radius-xl: 12px;
+  --shadow-md: var(--shadow-floating);
+  --shadow-lg: var(--shadow-floating);
+  --font-sans: var(--ff-ui);
+  --font-mono: var(--ff-mono);
+  --font-label: var(--ff-label);
+}
+
+/* type roles (DESIGN.md Typography): three faces, six sizes, nothing else. The sizes are also Tailwind
+   utilities (text-section … text-title), so primitives and hand-written CSS share one scale. */
+@theme {
+  --text-section: 11px;
+  --text-meta: 12px;
+  --text-control: 13px;
+  --text-data: 14px;
+  --text-pane: 20px;
+  --text-title: 26px;
+}
+:root {
+  --ff-ui: 'Archivo Variable', Archivo, system-ui, sans-serif;
+  --ff-label: 'Archivo Narrow', Archivo, sans-serif;
+  --ff-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+}
+@layer base {
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    caret-color: var(--color-accent);
+    font: var(--text-data)/1.4 var(--ff-ui);
+    color: var(--color-ink);
+    background: var(--color-ground);
+    overflow: hidden;
+  }
+}
+/* browser surfaces: native controls follow the theme; selection, caret, and scrollbars come from the Cloud & Slate palette (one rule everywhere, the rail included) */
+:root {
+  color-scheme: light;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* DESIGN.md row.padding-x: the inset of every tinted (hover or selected) row; untinted detail fields sit on the content edge */
+  --row-pad-x: 12px;
+}
+:root.dark {
+  color-scheme: dark;
+}
+::selection {
+  background: var(--color-selection);
+  color: var(--color-ink);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-control-border) transparent;
+}
+.rail * {
+  scrollbar-color: var(--color-rail-muted) transparent;
+}
+@layer base {
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+}
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+/* one focus ring everywhere: the rail is ground-coloured now, so --color-focus holds its contrast there too */
+h1,
+h2 {
+  line-height: 1.15;
+  text-wrap: balance;
+}
+.lbl {
+  font-family: var(--ff-label);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.mono {
+  font-family: var(--ff-mono);
+  font-variant-numeric: tabular-nums;
+}
+svg.i {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+/* smaller icons get a heavier stroke so every icon renders at one weight (about 1.17px): 16px at 1.75, 14px at 2, 12px at 2.33 */
+svg.i.s14 {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+
+/* bold mono digits (lock timer, clipboard pill) use the loaded 600, never a synthesized 700 */
+b.mono,
+.mono b {
+  font-weight: 600;
+}
+/* kind is a KindMark (ink icon on a 20px neutral tile) in the row's 20px first track; colour never encodes kind */
+.prow > .kmark {
+  justify-self: center;
+}
+/* env tag: the environment as text. Colour carries meaning only for prod (red) and staging (amber); dev and custom are a neutral outline.
+   prod: on-primary on env-prod, light 4.77:1, dark 5.44:1. staging: light ink 5.00:1, dark on-primary 9.74:1.
+   neutral: ink on surface and accent-soft >=10.5:1 (the pane head is surface too, so there is no band variant).
+   The neutral outline is control-border (3.36/3.30 on surface); on a selected row it is ink-muted, since control-border is only 2.85/2.57 on accent-soft. */
+/* the env tag itself is the Badge env variants (components/ui/badge.tsx); .etag stays as the hook for context rules */
+/* in a row the title outranks the tag: a long custom env name truncates at 112px so the title keeps its room */
+.prow .etag {
+  max-width: 112px;
+}
+/* an env detail is always headed by the project name, then its env tag (12px after), in every route: no bare tag as a heading */
+.dh h1 .etag {
+  vertical-align: middle;
+  margin-left: 12px;
+}
+.prow.sel .etag:not(.prod):not(.staging) {
+  border-color: var(--color-ink-muted);
+}
+/* shell */
+/* flush frame (owner decision 2026-12-01): the rail and the pane meet the window edges and
+   each other, with no inset, no gap, and no rounded panels; one rail-line hairline divides them */
+
+/* motion (DESIGN.md Motion): from-only keyframes, so each element settles on its own style.
+   render() rebuilds the DOM, so an element that was already showing gets .still and never replays its entrance. */
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+@keyframes unwipe {
+  from {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.still,
+.frost.still .wipe {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+/* rail */
+.rail {
+  background: var(--color-rail);
+  color: var(--color-rail-text);
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: var(--text-pane);
+  color: var(--color-rail-text);
+  padding: 0 4px;
+}
+.brand img {
+  width: 22px;
+  height: 22px;
+  opacity: 0.9;
+}
+/* keycaps: one style everywhere (row hint, search field, shortcuts dialog, rail): mono 500 12px/18px, min-width 20, padding 0 5px,
+   1px control-border, radius 4, ink on surface. Containers only recolour it: quiet in the search well, on-steel in the rail. */
+kbd {
+  display: inline-block;
+  font: 500 var(--text-meta)/18px var(--ff-mono);
+  min-width: 20px;
+  text-align: center;
+  padding: 0 5px;
+  border: 1px solid var(--color-control-border);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* projects header: the filter stays hidden until this button or / asks for it */
+
+/* projects: pinned, then the 4 most recently used, then "All projects (N)", which expands the full list with its filter. No prod marks in the rail. */
+
+/* the short list sits at its own height with the toggle right under it; only the expanded list scrolls, with the 28px fade as its cue */
+.pscroll {
+  overflow: auto;
+  min-height: 0;
+  flex: 0 1 auto;
+  margin-right: -6px;
+  padding-right: 6px;
+}
+
+/* the lock row: just the Lock button, right-aligned; "Locks in m:ss" appears only in the last minute before the warning, and hides again while the warning pill holds the one countdown */
+
+.stamp {
+  font: 600 var(--text-section)/16px var(--ff-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  padding: 0 6px;
+  transform: rotate(-4deg);
+  display: inline-block;
+}
+.st-void {
+  color: var(--color-danger);
+  border: 2px solid var(--color-danger);
+}
+.st-rot {
+  color: var(--color-stamp);
+  border: 2px solid var(--color-stamp);
+}
+
+/* detail */
+.detail {
+  background: var(--color-surface);
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+/* list and detail are one pane: the same full-bleed surface in both modes, filling the window right of the rail,
+   so nothing resizes on the swap and no frost shows beside it at any width */
+/* full width (owner decision 2026-12-01): heads, rows, and detail bodies run the pane's width at 32px padding,
+   so a wide or fullscreen window has no empty right half. Prose and the note editor keep their 720px measure. */
+.dh {
+  width: 100%;
+}
+/* pane head: on the surface, closed by a ground-line hairline, pinned under the app header (the header is the drag region) */
+.phead {
+  color: var(--color-ink);
+  padding: 12px 32px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: none;
+  border-bottom: 1px solid var(--color-ground-line);
+}
+.dh {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.dh h1 {
+  font-size: var(--text-title);
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* at full width the detail header stays on one line: a long title truncates before the actions are pushed to a second row */
+@media (min-width: 1180px) {
+  .dh {
+    flex-wrap: nowrap;
+  }
+}
+.acts {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex: none;
+  position: relative;
+}
+/* ledger head (AC-11, AC-12): the kind mark leads the title; the env key count is a 14/600 head figure, never a
+   second 26 beside the title, with its word in 12 ink-muted */
+.dh > .kmark {
+  align-self: center;
+}
+.dcount {
+  flex: none;
+  margin: 0;
+  font-size: var(--text-meta);
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+/* tabs: ink-muted (6.4:1 light, 6.43:1 dark), the active tab ink with the accent underline (4.78:1 light, 6.92:1 dark on surface) */
+/* a tab's count is an 11px ledger figure in a small neutral badge; it inherits the tab's ink or ink-muted */
+.tbadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--color-surface-hover);
+  font-size: var(--text-section);
+  line-height: 16px;
+}
+/* damaged detail: the danger title rides with the danger state icon and the word "couldn't" */
+.dmgt {
+  color: var(--color-danger);
+}
+/* a note opening: a progress bar with its words, in place of an empty body */
+.nload {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+  max-width: 320px;
+}
+
+.back {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-ink-muted);
+  font-weight: 600;
+  font-size: var(--text-control);
+  align-self: flex-start;
+  border-radius: 4px;
+  padding: 2px 4px 2px 0;
+  max-width: 100%;
+  min-width: 0;
+}
+.back:hover {
+  color: var(--color-ink);
+}
+.body {
+  overflow: auto;
+  padding: 16px 32px 32px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* hardening: long titles, names, and KEYs truncate on one line; the full text rides in a title attribute */
+.fv {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kv {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-ground-line);
+}
+.kv .k {
+  font: 600 var(--text-data) var(--ff-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+/* the KEY cell: the name truncates, and a ROTATED stamp sits inline after it, so every KEY row keeps one height */
+.kn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.kn .stamp {
+  flex: none;
+  line-height: 16px;
+}
+@media (max-width: 1179px) {
+  /* when the head's actions wrap under the title, a leading borderless button aligns its text or icon to the title's edge */
+  .dh .acts > :first-child:is([data-variant='ghost'], [data-variant='quiet']) {
+    margin-left: -14px;
+  }
+  .dh .acts > [data-size='icon']:first-child:is([data-variant='ghost'], [data-variant='quiet']) {
+    margin-left: -8px;
+  }
+  .kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dh .acts {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}
+/* value cluster: [value or strip][eye][copy], packed left on one shared 340px value track so every row's eye and copy line up.
+   The value cell is still the copy target (a real button named "Copy <field>", stretched over the cell, Space reveals, AC-29
+   description); the quiet copy icon after the eye is the always-visible mouse target (24px+, title and name "Copy <field>",
+   tabindex -1 so the keyboard keeps one stop per value: the cell). "hides in N s" sits after the cluster, so a reveal never moves the eye. */
+.vgrp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vcw {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 340px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 3px 8px;
+  margin: -3px -8px;
+  border-radius: 6px;
+  transition: background-color 0.12s var(--ease);
+}
+.vcw:hover {
+  background: var(--color-surface-hover);
+}
+.vcw > .fv,
+.vcw > .totp {
+  flex: 0 1 auto;
+}
+.vcw .frost {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+.vc {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+}
+.vc:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 0;
+}
+.vgrp .cdn {
+  flex: none;
+  font-size: var(--text-meta);
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+/* eye and copy: 28px ghost icon buttons in ink-muted (6.4:1 / 6.43:1), ink on hover, pressed, or Copied */
+.eye,
+.nob,
+.cpi {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--color-ink-muted);
+  flex: none;
+}
+.eye:hover,
+.cpi:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+.eye[aria-pressed='true'],
+.cpi.on {
+  color: var(--color-ink);
+}
+.cpl {
+  flex: none;
+  margin-left: -6px;
+  font: var(--text-meta)/20px var(--ff-ui);
+  color: var(--color-ink);
+}
+/* detail meta: one quiet block under the fields, 12px ink-muted; "Also in" names other environments as in-app links */
+.dmeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 16px;
+  font-size: var(--text-meta);
+  line-height: 24px;
+  color: var(--color-ink-muted);
+}
+.dmeta .ml {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 2px;
+  border-radius: 4px;
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--color-control-border);
+  text-underline-offset: 3px;
+}
+.dmeta .ml:hover {
+  text-decoration-color: currentColor;
+}
+.frost {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 340px;
+  height: 26px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--color-frost-hatch) 0 1.5px,
+    var(--color-frost-fill) 1.5px 6px
+  );
+  box-shadow: inset 0 0 0 1px var(--color-frost-edge);
+  text-align: left;
+}
+.frost .wipe {
+  position: absolute;
+  inset: 0;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font: var(--text-data) var(--ff-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  clip-path: inset(0 100% 0 0);
+}
+.frost.open .wipe {
+  clip-path: inset(0 0 0 0);
+  animation: wipe 0.16s var(--ease);
+} /* reveal: left to right */
+.frost .wipe.closing {
+  animation: unwipe 0.12s var(--ease);
+} /* hide: the frost wipes back in, right to left */
+.frost.open .wipe span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meta {
+  font-size: var(--text-meta);
+  color: var(--color-ink-muted);
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-ground-line);
+}
+.field .fl {
+  color: var(--color-ink-muted);
+  font-size: var(--text-meta);
+}
+
+.prose {
+  max-width: 720px;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+}
+/* Markdown headings are ranked from the h1 down (the shallowest becomes h2, levels never skip); the look follows the
+   Markdown level: # pane 20, ## data 14 bold, ### data 14 in the label face */
+.prose :is(h2, h3, h4, h5, h6) {
+  line-height: 1.3;
+}
+.prose > :is(h2, h3, h4, h5, h6):not(:first-child) {
+  margin-top: 8px;
+}
+
+/* code block: a 28px toolbar row above the code holds Copy, so the button never sits on code text */
+.code {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-code-bg);
+  border-radius: 6px;
+}
+
+/* inline code span: mono on the code-block ground, so a KEY named in prose reads as data */
+.prose code {
+  font: var(--text-data)/1 var(--ff-mono);
+  background: var(--color-code-bg);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.prose pre {
+  padding: 0 12px 12px;
+  font: var(--text-data)/1.5 var(--ff-mono);
+  overflow: auto;
+}
+
+.cb {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid var(--color-control-border);
+  display: inline-grid;
+  place-items: center;
+  background: var(--color-surface);
+}
+
+textarea.ed {
+  width: 100%;
+  max-width: 720px;
+  min-height: 360px;
+  flex: 1;
+  border: 1px solid var(--color-control-border);
+  border-radius: 6px;
+  padding: 12px;
+  font: var(--text-data)/1.6 var(--ff-mono);
+  color: var(--color-ink);
+  background: var(--color-surface);
+  resize: none;
+}
+textarea.ed:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow:
+    0 0 0 2px var(--color-surface),
+    0 0 0 4px var(--color-focus);
+}
+.bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: var(--color-warning-fill);
+  border: 1px solid var(--color-warning);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 12px 32px 0;
+}
+.bar span {
+  flex: 1;
+}
+.bar svg {
+  color: var(--color-warning);
+}
+/* project notes (env Notes tab): hairline rows like the list. The row's one button stretches over it (::before), named
+   "Open <title>"; its "Open" chip shows on hover and keyboard focus. The tint bleeds 8px past the KEY column; the hairline does not. */
+.nh {
+  font-size: var(--text-data);
+  font-weight: 600;
+  line-height: 20px;
+  padding: 8px 0;
+}
+.nrow {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--row-pad-x);
+  margin: 0 calc(-1 * var(--row-pad-x));
+  border-radius: 6px;
+  transition: background-color 0.12s var(--ease);
+}
+.nrow::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 1px;
+  background: var(--color-ground-line);
+}
+.nrow:hover {
+  background: var(--color-surface-hover);
+}
+.nrow > svg.i {
+  color: var(--color-ink-muted);
+  justify-self: center;
+}
+.nrow .t {
+  min-width: 0;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nrow .meta {
+  white-space: nowrap;
+}
+
+/* quiet ghost: ink-muted (6.4:1) until hover; its icon lines up with the row icons */
+
+.nnew {
+  padding-top: 8px;
+}
+
+.nmeta {
+  padding-top: 4px;
+}
+/* dialog */
+
+/* after-the-fact notice on the lock card: same warning language as the auto-lock bar */
+.notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--color-warning-fill);
+  border: 1px solid var(--color-warning);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: var(--text-data);
+  line-height: 1.4;
+  color: var(--color-ink);
+  text-wrap: pretty;
+}
+.notice svg {
+  color: var(--color-warning);
+  margin-top: 1px;
+}
+/* lock */
+.lock {
+  position: fixed;
+  inset: 0;
+  background: var(--color-ground);
+  display: grid;
+  /* the card stays in the middle of the window at any size; a window shorter than the card scrolls
+     instead of clipping its top (safe centring) */
+  place-items: safe center;
+  overflow: auto;
+  padding: 24px;
+  z-index: 30;
+  animation: fade 0.2s var(--ease);
+}
+.lockcard {
+  width: 400px;
+  background: var(--color-surface);
+  border-radius: 12px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 1px 0 var(--color-ground-line);
+}
+.lockcard img {
+  width: 48px;
+  height: 48px;
+}
+.prose p {
+  text-wrap: pretty;
+}
+.in {
+  height: 36px;
+  border: 1px solid var(--color-control-border);
+  border-radius: 6px;
+  padding: 0 10px;
+  font: var(--text-data) var(--ff-ui);
+  color: var(--color-ink);
+  background: var(--color-surface);
+  width: 100%;
+}
+.in:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow:
+    0 0 0 2px var(--color-surface),
+    0 0 0 4px var(--color-focus);
+}
+.in.err {
+  border-color: var(--color-danger);
+}
+.errt {
+  font-size: var(--text-meta);
+  color: var(--color-danger);
+}
+.link {
+  min-height: 24px;
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: var(--text-control);
+  align-self: flex-start;
+}
+/* the pill slot: in flow at the foot of the pane, right-aligned to the content edge, so it never covers a row or its action.
+   It holds the clipboard pill and, 30 s before auto-lock, the warning pill beside it (one row, so nothing above moves; rows are
+   top-anchored in their scroller, so the slot appearing never shifts a row). */
+.clipbar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 32px 12px;
+  min-width: 0;
+}
+.clip {
+  background: var(--color-accent-soft);
+  border: 1px solid var(--color-accent);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: var(--text-meta);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.clip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* prod copy: no dialog for one value, but the pill says so: a full danger border on the surface and the PROD tag (never a side bar) */
+.clip.prod {
+  background: var(--color-surface);
+  border-color: var(--color-danger);
+}
+.clip > .pc {
+  flex: none;
+}
+/* the auto-lock warning as a pill: warning language (warning-fill, full 1px warning border, alert icon), ink text, Keep unlocked */
+.clipbar .bar {
+  margin: 0;
+  border-radius: 999px;
+  padding: 3px 3px 3px 12px;
+  font-size: var(--text-meta);
+  gap: 8px;
+  flex: none;
+  max-width: none;
+}
+.clipbar .bar span {
+  flex: none;
+}
+
+/* one stacking pane */
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--color-surface);
+  border-radius: 0;
+  position: relative;
+}
+.plist {
+  --strip-w: clamp(140px, 22%, 220px);
+  --act-w: 224px;
+}
+/* rows are list items, not cards: a ground-line hairline under each, no outline, no radius, so the pane is the only container */
+.prow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, 200px) var(--strip-w) var(--act-w);
+  gap: 12px;
+  align-items: center;
+  padding: 0 var(--row-pad-x);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-ground-line);
+  cursor: pointer;
+  min-height: 44px;
+  transition: background-color 0.12s var(--ease);
+}
+/* the last track holds one of two things in one grid cell, so nothing shifts: the selected row's key hint (what Enter does
+   for this row), or, under the pointer, the row's action button. Keyboard selection never depends on hover; hover only swaps
+   the hint for the button (by opacity, so the cell keeps its size), so a mouse user keeps one-click copy on every row, the selected one included. */
+.rcta {
+  display: grid;
+  justify-items: end;
+  justify-self: end;
+  align-items: center;
+}
+.rcta > * {
+  grid-area: 1/1;
+}
+/* the button fades (120 ms); the hint never crossfades with it: it goes at once on hover-in and returns only after the button has faded out */
+.rcta .act {
+  opacity: 0;
+  transition: opacity 0.12s var(--ease);
+}
+.rcta .khint {
+  transition: opacity 0s 0.12s;
+}
+.prow:hover .rcta .khint {
+  transition: none;
+}
+/* the hidden hint (opacity 0 makes it its own layer, painted above the button) must not take the click meant for the button */
+.prow:hover .rcta .act {
+  opacity: 1;
+}
+.prow:hover .khint {
+  opacity: 0;
+  pointer-events: none;
+}
+/* one actionable row at a time: while the pointer shows another row's button, the selected row's hint steps back (hidden, not
+   dimmed: ink-muted at reduced opacity would drop under 4.5:1); it returns when the pointer leaves */
+@media (hover: hover) {
+  .lb:has(.prow:not(.sel):hover) .prow.sel .khint {
+    opacity: 0;
+    transition: none;
+  }
+}
+@media (hover: none) {
+  .rcta .act {
+    opacity: 1;
+  }
+  .khint {
+    display: none;
+  }
+}
+/* critique round 3: the selected row always shows its action button, Return keycap included, so copy is never hover-only */
+.prow.sel .rcta .act {
+  opacity: 1;
+}
+.prow.sel .rcta .khint {
+  opacity: 0;
+  pointer-events: none;
+}
+.act kbd {
+  margin-left: 6px;
+  background: transparent;
+}
+/* key hint: ink-muted UI text (5.45:1 light, 5.01:1 dark on accent-soft), key glyphs in mono 12px keycaps */
+.khint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: var(--text-meta)/20px var(--ff-ui);
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+.khint .kp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.khint .dot {
+  padding: 0 2px;
+}
+.khint.on {
+  color: var(--color-ink);
+}
+/* the Return key is drawn (lucide corner-down-left), not the ↵ glyph, which the loaded mono subset lacks */
+kbd svg.i {
+  vertical-align: -1px;
+}
+.prow .frost {
+  width: 100%;
+  max-width: none;
+}
+/* list rows: a hidden value is a small frost chip, 72 x 18, the detail strip's hatch, the same width whatever the value (length-blind).
+   The slot (.frost.ph) stays the full strip width and transparent, so the reveal wipe still covers the whole slot over the chip.
+   An env row says "N keys" in plain label-face text (never on the hatch, where ink-muted fails contrast). */
+.frost.ph {
+  background: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+.ph .chip {
+  flex: none;
+  width: 72px;
+  height: 18px;
+  margin-left: 8px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--color-frost-hatch) 0 1.5px,
+    var(--color-frost-fill) 1.5px 6px
+  );
+  box-shadow: inset 0 0 0 1px var(--color-frost-edge);
+  transition: box-shadow 0.12s var(--ease);
+}
+.frost.ph:hover .chip {
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+.ph-sum {
+  padding-left: 8px;
+  font: 400 var(--text-meta)/20px var(--ff-ui);
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.ph-sum .fig {
+  font-weight: 500;
+}
+.frost .wipe > span:first-child {
+  min-width: 0;
+}
+.frost.open .wipe .cd {
+  margin-left: auto;
+  padding-left: 8px;
+  font: var(--text-meta) var(--ff-ui);
+  color: var(--color-ink-muted);
+  flex: none;
+  overflow: visible;
+}
+.prow:hover {
+  background: var(--color-surface-hover);
+}
+.prow .tt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.prow .t {
+  min-width: 0;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prow .meta {
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* row meta is meta (DESIGN.md Typography: 12px UI face, ink-muted); the label face is reserved for tags and stamps */
+.prow .meta {
+  font: 400 var(--text-meta)/20px var(--ff-ui);
+}
+.prow.dmg .meta {
+  grid-column: 3/5;
+  color: var(--color-danger);
+}
+/* selected: a tint plus a full accent edge (an inset 1px outline on all four sides, so it never shifts the row); text stays ink. Solid cyan is kept for the one primary action on screen.
+   Kind icons stay ink-muted on accent-soft (5.45:1 light, 5.01:1 dark); env tag text sits on its own fill, so it is unchanged. */
+.prow.sel {
+  background: var(--color-accent-soft);
+  outline: 1px solid var(--color-accent);
+  outline-offset: -1px;
+}
+
+/* the list is one listbox: focus sits on the container (aria-activedescendant), so the ring is drawn on the selected row.
+   Ink, not accent: ink on surface is >=12:1 in both themes. The ring replaces the 1px accent edge while focused (both are outlines;
+   an inset-shadow edge would bring back the nested-cards look), so a focused selected row is the tint plus the ink ring. */
+.lb {
+  display: flex;
+  flex-direction: column;
+}
+.lb:focus {
+  outline: none;
+}
+/* drawn inside the row (offset -2px), so the scroller never clips it and it never meets the band's edge */
+.lb:focus-visible .prow.sel {
+  outline: 2px solid var(--color-ink);
+  outline-offset: -2px;
+}
+.lb:focus-visible:not(:has(.sel)) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.detail:focus {
+  outline: none;
+}
+.plist {
+  overflow: auto;
+  padding: 12px 32px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.prow .tt > .t {
+  flex: 0 1 auto;
+}
+/* compact: the action track shrinks to the widest row button, so the KEY name keeps its room; the hint drops its Space pair
+   there (Space stays in the listbox description and the shortcuts dialog) */
+@media (max-width: 1179px) {
+  .plist {
+    --strip-w: clamp(112px, 18%, 160px);
+    --act-w: 152px;
+  }
+  .khint .spc {
+    display: none;
+  }
+
+  .prow {
+    grid-template-columns: 20px minmax(0, 1fr) var(--strip-w) var(--act-w);
+  }
+  .prow .meta {
+    display: none;
+  }
+
+  .prow.dmg .meta {
+    display: block;
+    grid-column: 3/5;
+  }
+}
+/* the search is a recessed ground well in the white list head: control-border edge (>= 3:1), placeholder and icon ink-muted,
+   typed text ink; focus is the accent edge plus a 1px accent ring (2px total, as every focus ring) */
+.lfilter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--color-ground);
+  border: 1px solid var(--color-control-border);
+  border-radius: 6px;
+  padding: 0 8px 0 12px;
+  height: 36px;
+  flex: 1 1 240px;
+  max-width: 520px;
+  margin-left: 16px;
+  color: var(--color-ink-muted);
+}
+.lfilter .kcs {
+  display: flex;
+  gap: 4px;
+}
+
+.lfilter:focus-within .kcs {
+  display: none;
+}
+.lfilter input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--color-ink);
+  font: var(--text-data) var(--ff-ui);
+}
+.lfilter input::placeholder {
+  color: var(--color-ink-muted);
+}
+.lfilter:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+/* search results: one muted line says the scope changed; KEY rows name the key in mono */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.rmeta {
+  font-size: var(--text-meta);
+  color: var(--color-ink-muted);
+  padding: 0 0 0 12px;
+  line-height: 20px;
+}
+.prow .t.key {
+  font: 600 var(--text-data)/20px var(--ff-mono);
+}
+/* counts and timers: tabular so ticking digits do not jitter */
+.mono,
+.totp,
+.kv .k,
+.frost .wipe {
+  font-variant-numeric: tabular-nums;
+}
+/* New menu: a floating layer (shadow-floating + 1px ground-line), ink on surface */
+
+/* dark-only adjustments (the .dark class, set by main from the resolved theme) */
+:root.dark .brand img {
+  filter: invert(1);
+}
+:root.dark .prow.dmg.sel .meta {
+  color: var(--color-ink);
+}
+
+/* fixed frame (owner decision 2026-12-01): the sidebar and the 56px header never move; the pane under
+   the header fills the rest, and only its body scrolls (WCAG 2.4.11: nothing pinned can cover focus) */
+.shell-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  height: 100svh;
+  background: var(--color-surface);
+}
+.shell-main > :not(header) {
+  flex: 1;
+  min-height: 0;
+}
+.app-drag {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.app-drag :is(button, a, input, label, select, [role='menu'], [role='link']) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* the header: the search on the left (200–400px), New on the right. On Windows the caption buttons
+   overlay the right edge (titleBarOverlay), so the header clears them through the titlebar-area env */
+.app-header {
+  height: 56px;
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(200px, 400px) minmax(max-content, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 0 32px;
+  padding-right: max(
+    32px,
+    calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 16px)
+  );
+  border-bottom: 1px solid var(--color-ground-line);
+  background: var(--color-surface);
+}
+.app-header .lfilter {
+  margin-left: 0;
+  max-width: none;
+  width: 100%;
+}
+/* the view head pinned under the header: title and count, then Filter and Sort; chips below */
+.vhead {
+  padding: 16px 32px 12px;
+  border-bottom: 0;
+  gap: 12px;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.vh h1 {
+  font-size: var(--text-pane);
+}
+/* the count is a head Figure (mono 14/600 ink) beside the 20px title */
+.vcount {
+  align-self: center;
+  line-height: 20px;
+}
+/* a project's headline figures sit under its title, where other views have the subheader */
+.vhead > .fig-row {
+  margin-top: -4px;
+}
+/* filter chips settle their fill in 120 ms; the global reduced-motion rule makes it an instant swap */
+.fchip {
+  transition: background-color 0.12s var(--ease);
+}
+.vh .lacts {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+/* overlays sit over the header's drag region, so they opt out of it or a click would drag the window */
+[data-slot$='-overlay'],
+[data-slot$='-content'] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* dialog body copy (DESIGN.md dialogs): 14px ink-muted prose, bold runs in ink */
+:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) p {
+  font-size: var(--text-data);
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) p b {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+/* editors stack their fields 16px apart; .body (gap 0, for hairline rows) loads after stash.css and used to win */
+.body.edbody {
+  gap: 16px;
+}
+/* shadcn components draw a bare `border`; in Tailwind v4 that is currentColor, so default every
+   border to the ground-line hairline (DESIGN.md floating layers: 1px ground-line). Hand-written rules set their own. */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-border);
+  }
+}
+/* the trail heads a detail or editor, above its title */
+.phead > [data-slot='breadcrumb'] {
+  margin-bottom: -4px;
+}
+/* full-pane editors (note, Paste .env): Cancel and Save sit right under the last field, right-aligned to
+   it, with no bar of their own (owner, 2026-12-01); sheets use shadcn SheetFooter with the two stacked */
+.efoot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+/* a hint at the field's left edge on the footer line; the buttons keep the right */
+.efoot-lead {
+  margin-right: auto;
+  min-width: 0;
+}
+/* the environment editor's column labels, over the KEY and value inputs */
+.envhead {
+  margin-bottom: -4px;
+}
+/* in the 600px sheet the key column shares the width instead of taking a fixed 240px */
+[data-slot='sheet-content'] .envrow {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 28px;
+}
+/* one placeholder colour for every field (DESIGN.md search-field: ink-muted, 4.5:1 on surface); examples read as examples by their "e.g." */
+@layer base {
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-ink-muted);
+    opacity: 1;
+  }
+}
+/* the view subheader: one muted sentence under the list title, tight to it */
+.vsub {
+  margin-top: -8px;
+  font-size: var(--text-control);
+  color: var(--color-ink-muted);
+  text-wrap: pretty;
+}
+/* full-pane editors fill the pane (owner, 2026-12-01): the note editor puts Title and Project on one row and
+   its text box takes the rest of the width and height; Paste .env sets the paste box beside its preview */
+main.editor .body.edbody {
+  max-width: none;
+}
+.nmetarow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 280px);
+  gap: 16px;
+  align-items: start;
+}
+main.editor textarea.ed {
+  max-width: none;
+  flex: 1;
+  min-height: 320px;
+}
+main.editor [data-slot='tabs-content'][data-state='active'] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+main.editor .prose {
+  max-width: 720px;
+}
+/* a head without tabs (editors, a missing or damaged entry) closes 16px under its title, not on it */
+.phead:not(.vhead):not(:has([role='tablist'])) {
+  padding-bottom: 16px;
+}
+/* Settings (owner, 2026-12-01): groups of rows; each row has its label and one line on the left and the
+   control on the right, closed by a hairline, so the page reads as one scannable list */
+.sbody.body {
+  gap: 32px;
+  padding-top: 24px;
+}
+.setgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* group h2 ranks under the 20px view title: data 14 bold, as a Markdown ## (DESIGN.md Typography); row labels sit at 500 under it */
+.setgroup-head h2 {
+  font-size: var(--text-data);
+  font-weight: 700;
+  margin: 0;
+}
+.setgroup-head p {
+  margin-top: 4px;
+  font-size: var(--text-meta);
+  color: var(--color-ink-muted);
+}
+.setgroup-rows {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--color-ground-line);
+  margin-top: 8px;
+}
+.setrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 24px;
+  align-items: center;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--color-ground-line);
+}
+.setrow-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.setrow-label {
+  font-weight: 500;
+  color: var(--color-ink);
+}
+.setrow-desc {
+  font-size: var(--text-meta);
+  color: var(--color-ink-muted);
+  text-wrap: pretty;
+}
+.setrow-text .errt,
+.setrow-text .snote {
+  margin-top: 4px;
+}
+.setrow-ctl {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+.setrow-ctl .in.hotkey {
+  width: 240px;
+}
+
+/* Ledger vocabulary (DESIGN.md figure, kind-mark, state-icon; AC-11 to AC-13) */
+.fig {
+  font-family: var(--ff-mono);
+  font-variant-numeric: tabular-nums;
+}
+.fig-head {
+  font-size: var(--text-data);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.fig-headline {
+  font-size: var(--text-title);
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--color-ink);
+  margin: 0;
+}
+.fig-cap {
+  font: 600 var(--text-section)/16px var(--ff-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+.fig-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fig-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 40px;
+  margin: 0;
+}
+.fig-muted {
+  color: var(--color-ink-muted);
+}
+.fig-danger {
+  color: var(--color-danger);
+}
+.fig-warning {
+  color: var(--color-warning);
+}
+.fig-prod {
+  color: var(--color-env-prod);
+}
+.fig-success {
+  color: var(--color-success);
+}
+.kmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.kmark-tile {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--color-surface-hover);
+  border: 1px solid var(--color-ground-line);
+  color: var(--color-ink);
+}
+.kmark-tile svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.25;
+}
+.kmark-word {
+  font: 600 var(--text-section)/16px var(--ff-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+.sicon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.sicon-ok {
+  color: var(--color-success);
+}
+.sicon-warn {
+  color: var(--color-warning);
+}
+.sicon-danger {
+  color: var(--color-danger);
+}
+.sicon-info {
+  color: var(--color-ink-muted);
+}
+
+/* Form-level error (AC-14, DESIGN.md signal colour map): danger-fill ground, 1px danger edge, icon + words */
+.formerr {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--color-danger);
+  border-radius: 6px;
+  background: var(--color-danger-fill);
+  color: var(--color-ink);
+  font-size: var(--text-data);
+  line-height: 20px;
+}
+.formerr .sicon {
+  margin-top: 2px;
+}
+.formerr:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
