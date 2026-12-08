@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <title>Stash</title>
+  <!-- One-colour silhouette for the tray. macOS: export as trayTemplate.png / @2x (black, tinted by the OS). Windows/Linux: export light and dark PNGs at 16, 24, 32. -->
+  <defs>
+    <mask id="cut">
+      <rect width="32" height="32" rx="7" fill="#fff"/>
+      <g transform="rotate(-30 16 16)">
+        <rect x="-8" y="17.5" width="48" height="7" fill="#000"/>
+        <rect x="5" y="17.5" width="2.5" height="7" fill="#fff"/>
+        <rect x="14.75" y="17.5" width="2.5" height="7" fill="#fff"/>
+        <rect x="24.5" y="17.5" width="2.5" height="7" fill="#fff"/>
+      </g>
+      <circle cx="23" cy="9" r="4" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="#000" mask="url(#cut)"/>
+</svg>

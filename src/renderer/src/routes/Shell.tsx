@@ -1,0 +1,192 @@
+// The unlocked app (DESIGN.md Layout): a fixed sidebar and a fixed header (breadcrumb, search, New)
+// frame one pane that shows a list, a detail, an editor, or Settings; only the pane body scrolls.
+// Ctrl+K focuses the vault search from anywhere and returns to list mode first.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Row } from '../../../shared/search/search'
+import { AppHeader } from '../components/AppHeader'
+import { DetailPane } from '../components/DetailPane'
+import { DiscardDialog, ShortcutsDialog } from '../components/Dialogs'
+import { Editor, inSheet, ProjectDialog } from '../components/Editors'
+import { primaryLabel } from '../components/EntryRow'
+import { ListPane, VIEW_TITLE } from '../components/ListPane'
+import { OverviewPane } from '../components/OverviewPane'
+import { ProdConfirm } from '../components/ProdConfirm'
+import { AutolockBar } from '../components/AutolockBar'
+import { Rail } from '../components/Rail'
+import { Settings } from './Settings'
+import { useVaultStore } from '../stores/useVaultStore'
+import { SidebarProvider } from '@/components/ui/sidebar'
+
+export function Shell() {
+  const s = useVaultStore()
+  const searchRef = useRef<HTMLInputElement>(null)
+  const [newProject, setNewProject] = useState(false)
+
+  useEffect(() => {
+    void s.load()
+    const t = window.setInterval(() => useVaultStore.getState().tick(), 1000)
+    const off = window.stashApi.onClipboardCleared(() => useVaultStore.setState({ clipLeft: 0 }))
+    return () => {
+      window.clearInterval(t)
+      off()
+    }
+  }, [])
+
+  const focusSearch = useCallback(() => {
+    // AC-33: from an editor with unsaved changes, Ctrl+K asks "Discard changes?" first.
+    useVaultStore.getState().guard(() => {
+      const st = useVaultStore.getState()
+      if (st.mode === 'edit') st.endEdit()
+      useVaultStore.setState({ mode: 'list' })
+      window.setTimeout(() => {
+        searchRef.current?.focus()
+        searchRef.current?.select()
+      }, 0)
+    })
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Lock now (owner, 2026-12-01: the sidebar button moved to Settings; the shortcut keeps it one key away).
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault()
+        void window.stashApi.vaultLock({})
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        focusSearch()
+        return
+      }
+      // AC-34: ? outside a text field opens the shortcuts.
+      const t = e.target as HTMLElement | null
+      const inField = t?.closest('input, textarea, select, [contenteditable="true"]')
+      const dialogOpen = document.querySelector('[role="dialog"], [role="alertdialog"]')
+      // Back from a detail (DESIGN.md Layout; listed in the shortcuts dialog): Esc or ←, outside text
+      // fields, tabs, and menus, returns to the source list with the selection kept.
+      if (
+        (e.key === 'Escape' || e.key === 'ArrowLeft') &&
+        !e.defaultPrevented &&
+        useVaultStore.getState().mode === 'detail' &&
+        !inField &&
+        !dialogOpen &&
+        !t?.closest('[role="tablist"], [role="menu"], [role="listbox"], [role="radiogroup"]')
+      ) {
+        e.preventDefault()
+        useVaultStore.getState().back()
+        window.setTimeout(
+          () =>
+            (
+              document.getElementById('results') ?? document.getElementById('overview-title')
+            )?.focus(),
+          0,
+        )
+        return
+      }
+      if (
+        e.key === '?' &&
+        !inField &&
+        !document.querySelector('[role="dialog"], [role="alertdialog"]')
+      ) {
+        e.preventDefault()
+        useVaultStore.setState({ helpOpen: true })
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [focusSearch])
+
+  // AC-15: the global hotkey, while unlocked, returns to the list and focuses the search.
+  useEffect(() => window.stashApi.onFocusSearch(() => focusSearch()), [focusSearch])
+
+  // Unlock lands focus in "Search vault".
+  useEffect(() => {
+    searchRef.current?.focus()
+  }, [])
+
+  function onPrimary(r: Row) {
+    // AC-22: Enter on a VOID row undoes the delete.
+    if (r.meta.voidUntil) {
+      void s.undo(r.meta.id, r.meta.title ?? r.meta.name ?? 'Entry')
+      return
+    }
+    // AC-6: a Login copies its password, a KEY result its value; an environment or note opens.
+    if (primaryLabel(r) === 'Copy password') {
+      void s.copy(
+        r.meta.id,
+        'password',
+        undefined,
+        `row:${r.rid}`,
+        `Password for ${r.meta.title} copied`,
+      )
+    } else if (r.key) {
+      void s.copy(r.meta.id, 'value', r.key, `row:${r.rid}`, `${r.key} copied`)
+    } else s.open(r.rid)
+  }
+
+  const project = s.items.find((m) => m.id === s.projectId)
+  const listTitle = s.q.trim()
+    ? 'Search'
+    : s.view === 'project'
+      ? (project?.name ?? 'Project')
+      : VIEW_TITLE[s.view]
+
+  // A sheet editor floats over the view it was opened from, which stays rendered behind it.
+  const sheetEdit = s.mode === 'edit' && s.edit && inSheet(s.edit) ? s.edit : null
+  const pane = sheetEdit ? (s.returnTo === 'edit' ? 'list' : s.returnTo) : s.mode
+
+  return (
+    <SidebarProvider className="h-svh overflow-hidden">
+      <Rail
+        onNavigate={(go) =>
+          s.guard(() => {
+            if (useVaultStore.getState().mode === 'edit') useVaultStore.getState().endEdit()
+            go()
+          })
+        }
+      />
+      <div className="shell-main">
+        <AppHeader
+          searchRef={searchRef}
+          focusSearch={focusSearch}
+          onPrimary={onPrimary}
+          onNewProject={() => setNewProject(true)}
+        />
+        {sheetEdit ? <Editor target={sheetEdit} /> : null}
+        {pane === 'settings' ? (
+          <Settings />
+        ) : pane === 'edit' && s.edit ? (
+          <Editor target={s.edit} />
+        ) : pane === 'detail' ? (
+          <DetailPane backLabel={listTitle} />
+        ) : s.view === 'overview' && !s.q.trim() ? (
+          <OverviewPane />
+        ) : (
+          <ListPane onPrimary={onPrimary} />
+        )}
+      </div>
+      <ProjectDialog
+        open={newProject || s.projectFirst}
+        onOpenChange={(o) => {
+          setNewProject(o)
+          if (!o) useVaultStore.setState({ projectFirst: false })
+        }}
+        // Asked for by Paste .env: the new project opens straight into the paste editor.
+        onCreated={
+          s.projectFirst
+            ? (id) => useVaultStore.getState().startEdit({ kind: 'paste', projectId: id })
+            : undefined
+        }
+        description={
+          s.projectFirst
+            ? 'A .env goes into one of a project’s environments. Name the project first.'
+            : undefined
+        }
+      />
+      <ProdConfirm />
+      <AutolockBar />
+      <DiscardDialog />
+      <ShortcutsDialog />
+    </SidebarProvider>
+  )
+}

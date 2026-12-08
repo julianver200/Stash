@@ -1,0 +1,34 @@
+# >>> AI filesystem: local agent workspace, never committed >>>
+/.agents/
+/.grok/
+/.cursor/
+/AGENTS.md
+/DESIGN.md
+/docs/
+/plans/
+/references/
+/templates/
+/workflows/
+/scripts/check_template_integrity.py
+/scripts/install-template.sh
+/scripts/project-gitignore.txt
+/scripts/sync-global-skills.sh
+/scripts/template-files.txt
+/scripts/update-template.py
+/.ai-filesystem-updates/
+# <<< AI filesystem <<<
+
+# Impeccable design workspace: kept local
+/PRODUCT.md
+/.impeccable/
+
+# App build output and dependencies
+node_modules/
+out/
+dist/
+test-results/
+playwright-report/
+*.netlog.json
+
+# Local tool output
+.playwright-cli/

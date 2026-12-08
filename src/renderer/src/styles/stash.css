@@ -1,0 +1,822 @@
+/* Additions beyond the prototype, from DESIGN.md components (first-run, progress, rail footer).
+   Colours come only from tokens.css. */
+.lockcard {
+  position: relative;
+  overflow: hidden;
+}
+.lockcard.wide {
+  width: 560px;
+}
+.lockcard h1 {
+  font-size: var(--text-title);
+  font-weight: 700;
+  outline: none;
+}
+.lockcard p {
+  text-wrap: pretty;
+}
+.lockcard .mark {
+  width: 48px;
+  height: 48px;
+}
+.stepl {
+  margin-bottom: -8px;
+}
+.cardform {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.flabel {
+  font-size: var(--text-meta);
+  color: var(--color-ink-muted);
+}
+.row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.row.two > * {
+  flex: 1;
+}
+
+.rcode {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, auto);
+  gap: 6px 24px;
+  background: var(--color-code-bg);
+  border-radius: 6px;
+  padding: 16px 20px;
+  font-size: var(--text-data);
+}
+.rcode .rn {
+  color: var(--color-ink-muted);
+  margin-right: 12px;
+}
+.progress {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--color-ground-line);
+  overflow: hidden;
+  position: relative;
+}
+.lockcard > .progress {
+  position: absolute;
+  inset: 0 0 auto;
+  border-radius: 0;
+}
+.progress span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: var(--color-accent);
+  animation: sweep 1.2s linear infinite;
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress span {
+    animation: none;
+  }
+}
+
+.printsheet {
+  display: none;
+}
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .printsheet,
+  .printsheet * {
+    visibility: visible;
+  }
+  .printsheet {
+    display: block;
+    position: fixed;
+    inset: 0;
+    padding: 48px;
+    background: var(--color-surface);
+    color: var(--color-ink);
+  }
+  .printsheet ol {
+    list-style: none;
+    columns: 2;
+    font-size: 16px;
+    line-height: 2;
+  }
+}
+
+/* Stage 3: Radix menus render in a portal, so the prototype's absolute menu becomes static. */
+
+.fchips {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0 0 12px;
+}
+.fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-control-border);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: 500 var(--text-control) var(--ff-ui);
+}
+.fchip:hover {
+  background: var(--color-surface-hover);
+}
+.fchip.on {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+}
+.chipx {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -4px;
+}
+.chipsep {
+  width: 1px;
+  height: 20px;
+  background: var(--color-ground-line);
+}
+.clipbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 32px 12px;
+}
+.pdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-env-prod);
+  margin-left: 6px;
+  flex: none;
+}
+
+.history {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 8px 12px;
+  padding-top: 16px;
+  font-size: var(--text-data);
+}
+.history .hrow {
+  display: contents;
+}
+.history dt {
+  color: var(--color-ink-muted);
+}
+.prose.plain {
+  white-space: pre-wrap;
+  max-width: 720px;
+  line-height: 1.6;
+  padding-top: 8px;
+}
+.edform {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.edbody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+  overflow: auto;
+}
+.secrow {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.secrow > .in {
+  flex: 1;
+  min-width: 0;
+}
+.in.ta {
+  height: auto;
+  min-height: 96px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.6;
+}
+.envrows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.envrow {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 28px;
+  gap: 12px;
+  align-items: start;
+}
+
+/* List tools (owner, 2026-12-01): chips, Filter and Sort sit at the top of the list, so the head stays one 56px row. */
+
+.lacts {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+/* Stage 4 */
+.paste {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+}
+@media (max-width: 1179px) {
+  .paste {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.paste textarea.ed {
+  min-height: 240px;
+}
+.ppreview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 22px;
+}
+.pkeys {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.pkeys li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-ground-line);
+}
+.pkeys .k {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pkeys .frost {
+  height: 18px;
+}
+.kv:has(.kmore) {
+  grid-template-columns: 240px minmax(0, 1fr) 28px;
+}
+.diffpick {
+  max-width: 240px;
+  padding-top: 8px;
+}
+.kv.diffrow {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+}
+/* Stage 5: 2FA code and generator */
+.totp {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 600 var(--text-data) var(--ff-mono);
+  letter-spacing: 0.06em;
+}
+.totp .ring {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: conic-gradient(var(--color-ink-muted) var(--p), var(--color-ground-line) 0);
+}
+.totp .ring.urgent {
+  background: conic-gradient(var(--color-danger) var(--p), var(--color-ground-line) 0);
+}
+.tleft {
+  font-size: var(--text-meta);
+  color: var(--color-ink-muted);
+  letter-spacing: 0;
+  font-family: var(--ff-ui);
+}
+.tleft.urgent {
+  color: var(--color-danger);
+}
+.genpanel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: flex-end;
+  padding: 12px;
+  border: 1px solid var(--color-ground-line);
+  border-radius: 6px;
+}
+.genpanel .fieldset {
+  width: 140px;
+}
+.gensets {
+  border: 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.gensets legend {
+  margin-bottom: 6px;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-data);
+}
+/* Stage 5: Markdown notes (DESIGN.md markdown) */
+.prose {
+  max-width: 720px;
+  line-height: 1.6;
+  overflow-wrap: anywhere; /* a long URL or token wraps instead of widening the pane (AC-15) */
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+}
+.prose h2,
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  margin-top: 8px;
+}
+.prose h2:first-child,
+.prose h3:first-child {
+  margin-top: 0;
+}
+.prose .md-h1 {
+  font-size: var(--text-pane);
+  font-weight: 600;
+}
+.prose .md-h2 {
+  font-size: var(--text-data);
+  font-weight: 700;
+}
+.prose .md-h3 {
+  font: 600 var(--text-data) var(--ff-label);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.prose ul,
+.prose ol {
+  padding-left: 20px;
+}
+/* Tailwind's preflight strips list markers; notes need them back */
+.prose ul {
+  list-style: disc;
+}
+.prose ol {
+  list-style: decimal;
+}
+.prose ul.tasks {
+  list-style: none;
+  padding-left: 0;
+}
+.prose li.done > .task > span {
+  color: var(--color-ink-muted);
+}
+.task {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-height: 28px;
+}
+.task input {
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  accent-color: var(--color-primary);
+}
+.prose code {
+  font: var(--text-data) var(--ff-mono);
+  overflow-wrap: anywhere;
+  background: var(--color-code-bg);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.prose blockquote {
+  border-left: 2px solid var(--color-ground-line);
+  padding-left: 12px;
+  color: var(--color-ink-muted);
+}
+.prose hr {
+  border: 0;
+  border-top: 1px solid var(--color-ground-line);
+}
+.mdlink {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--color-control-border);
+}
+.mdlink:hover {
+  text-decoration-color: currentColor;
+}
+.imgalt {
+  color: var(--color-ink-muted);
+}
+.codeb {
+  background: var(--color-code-bg);
+  border-radius: 6px;
+}
+.codebar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px 0 12px;
+}
+.codecopy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-meta);
+  color: var(--color-ink-muted);
+}
+.codecopy:hover,
+.codecopy:focus-visible,
+.codecopy.on {
+  color: var(--color-ink);
+}
+.codeb pre {
+  margin: 0;
+  padding: 0 12px 12px;
+  overflow: auto;
+  overflow-wrap: normal; /* fenced code keeps its lines and scrolls sideways */
+  font-size: var(--text-data);
+  line-height: 1.6;
+  color: var(--color-code-ink);
+}
+.codeb pre code {
+  background: none;
+  padding: 0;
+  overflow-wrap: normal;
+}
+.hljs-keyword,
+.hljs-built_in,
+.hljs-literal {
+  color: var(--color-syntax-keyword);
+}
+.hljs-string,
+.hljs-attr,
+.hljs-variable {
+  color: var(--color-syntax-string);
+}
+.hljs-number {
+  color: var(--color-syntax-number);
+}
+.hljs-comment {
+  color: var(--color-syntax-comment);
+}
+.hljs-title,
+.hljs-function {
+  color: var(--color-syntax-function);
+}
+.hljs-punctuation,
+.hljs-operator {
+  color: var(--color-syntax-punctuation);
+}
+
+/* Stage 5: delete with undo, shortcuts */
+.prow.void .t,
+.prow.void .meta {
+  color: var(--color-ink-muted);
+}
+/* the stamp itself is the one .stamp in app.css (AC-12); the row only spaces it from the title */
+.prow.void .stamp {
+  margin-left: 8px;
+}
+.prow.void .undo {
+  display: inline-flex;
+  opacity: 1;
+}
+
+/* Stage 6: auto-lock bar, settings */
+.bar.autolock {
+  position: fixed;
+  top: 64px;
+  left: calc(256px + 32px);
+  right: 32px;
+  z-index: 60; /* above every shadcn overlay and the editor sheet (all z-50), so "Keep unlocked" stays reachable */
+  pointer-events: auto; /* a modal sheet sets pointer-events: none on body */
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: var(--color-warning-fill);
+  border: 1px solid var(--color-warning);
+  border-radius: 6px;
+  padding: 8px 12px;
+  color: var(--color-ink);
+  animation: drop 0.16s var(--ease);
+}
+.bar.autolock svg {
+  color: var(--color-warning);
+}
+
+.inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.in.num {
+  width: 88px;
+}
+.in.hotkey {
+  text-align: left;
+  cursor: pointer;
+}
+.snote {
+  font-size: var(--text-meta);
+  line-height: 20px;
+  color: var(--color-ink-muted);
+}
+.switch {
+  width: 36px;
+  height: 20px;
+  accent-color: var(--color-primary);
+  margin-top: 8px;
+}
+
+/* Dark, selected: danger on accent-soft is under 4.5:1 (DESIGN.md theme-limited exception, as for
+   a damaged row's meta), so the VOID text turns ink; the danger border stays. */
+:root.dark .prow.sel .stamp.st-void {
+  color: var(--color-ink);
+}
+/* Stage 7 */
+
+.ctitle {
+  font-size: var(--text-pane);
+}
+.blist {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.blist li {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-ground-line);
+}
+
+/* Editor sheet (owner, 2026-12-01): Login and environment editors slide in from the right over the list or
+   detail. Full window height, the floating-layer shell (surface, ground-line edge, shadow-floating), Cancel and
+   Save in a footer. No close button in the head, since the Windows caption buttons sit over the top right. */
+
+/* the sheet title line: the kind tag, then the title, which truncates (full text in its title attribute) */
+.shead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.shead > [data-slot='sheet-title'] {
+  min-width: 0;
+}
+/* one select width in editors: a select fills its field, and the field's column caps it */
+.fieldset > [data-slot='select-trigger'] {
+  width: 100%;
+}
+
+/* slides in opaque, so nothing behind it shows through mid-motion */
+@keyframes sheetin {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+/* KEY rows share the sheet's narrower width in proportion instead of a fixed 240px KEY column */
+
+/* Overview: card layout, pane entrance, @starting-style choreography, and CSSOM pointer sheen. */
+.pane-vt {
+  animation: ovw-vt-in 180ms var(--ease);
+}
+@keyframes ovw-vt-in {
+  from {
+    opacity: 0;
+  }
+}
+.ovw-scroll {
+  scrollbar-gutter: stable;
+}
+.ovw {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-top: 8px;
+}
+.ovw > * {
+  transition:
+    opacity 220ms var(--ease),
+    transform 220ms var(--ease);
+}
+.ovw > :nth-child(2) {
+  transition-delay: 40ms;
+}
+.ovw > :nth-child(3) {
+  transition-delay: 80ms;
+}
+@starting-style {
+  .ovw > * {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.ovw [data-slot='card'] {
+  position: relative;
+}
+.ovw [data-slot='card']::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms var(--ease);
+  background: radial-gradient(
+    220px circle at var(--mx, -999px) var(--my, -999px),
+    color-mix(in srgb, var(--color-accent) 42%, transparent),
+    transparent 70%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+.ovw [data-slot='card']:hover::after {
+  opacity: 1;
+}
+.ovw-health {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ovw-health li {
+  border-top: 1px solid var(--color-ground-line);
+}
+.ovw-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 24px;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-data);
+  text-align: left;
+}
+button.ovw-row {
+  cursor: pointer;
+  transition: background-color 0.12s var(--ease);
+}
+button.ovw-row:hover {
+  background: var(--color-surface-hover);
+}
+button.ovw-row:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.ovw-kpi-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.ovw-kpi-link {
+  transition: background-color 140ms var(--ease);
+}
+.ovw-kpi-link:hover {
+  background: var(--color-surface-hover);
+}
+.ovw-kpi-link:has(.ovw-kpi-trigger:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.ovw-kpi-trigger {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+.ovw-kpi-trigger:focus-visible {
+  outline: none;
+}
+.ovw-kpi-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 4px;
+  border: 1px solid var(--color-ground-line);
+  background: var(--color-surface-hover);
+  color: var(--color-ink-muted);
+}
+.ovw-kpi-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.ovw-kpi-meter {
+  display: block;
+  width: 48px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-surface-hover);
+}
+.ovw-kpi-meter > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left;
+  border-radius: 999px;
+  background: var(--color-env-prod);
+  transition: transform 340ms var(--ease);
+}
+@starting-style {
+  .ovw-kpi-meter > span {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane-vt {
+    animation: none;
+  }
+  .ovw > * {
+    transition: none;
+  }
+  .ovw [data-slot='card']::after {
+    display: none;
+  }
+  .ovw-kpi-meter > span {
+    transition: none;
+  }
+}
+.ovw-charts {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr;
+}
+@media (min-width: 1180px) {
+  .ovw-charts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ovw-charts > :only-child {
+    grid-column: 1 / -1;
+  }
+}
+.ovw-figure {
+  margin: 0;
+  min-width: 0;
+}
+.ovw-plot {
+  min-width: 0;
+}
+.ovw-none {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  color: var(--color-ink-muted);
+  font-size: var(--text-data);
+}
+.ovw-none p {
+  margin: 0;
+}
