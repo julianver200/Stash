@@ -31,6 +31,7 @@ test('a Markdown runbook renders safely; code copies; a checklist item saves at 
   await page.getByRole('banner').getByRole('button', { name: 'New note' }).click()
   await page.getByLabel('Title').fill('Prod DB runbook')
   await page.getByLabel('Note body').fill(RUNBOOK)
+  await expectAccessible(page, 'note editor')
   await page.getByRole('tab', { name: 'Preview' }).click()
   await expect(page.getByRole('heading', { name: 'Failover' })).toBeVisible()
   await page.getByRole('button', { name: 'Save' }).click()

@@ -28,11 +28,13 @@ export function DiscardDialog() {
   const edit = useVaultStore((s) => s.edit)
   const items = useVaultStore((s) => s.items)
   const title =
-    edit && 'id' in edit && edit.id
-      ? (items.find((m) => m.id === edit.id)?.title ??
-        items.find((m) => m.id === edit.id)?.name ??
-        'this entry')
-      : 'this new entry'
+    edit?.kind === 'paste'
+      ? 'this paste'
+      : edit && 'id' in edit && edit.id
+        ? (items.find((m) => m.id === edit.id)?.title ??
+          items.find((m) => m.id === edit.id)?.name ??
+          'this entry')
+        : 'this new entry'
   const close = () => useVaultStore.setState({ discardAsk: null })
   return (
     <AlertDialog open={ask !== null} onOpenChange={(o) => !o && close()}>
