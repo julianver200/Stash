@@ -65,12 +65,14 @@ test('change password, then forgot password with the code, then a new code', asy
   await page.getByLabel('Confirm new password').fill('third password')
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByText('That code has a typo.')).toBeVisible()
+  await expectAccessible(page, 'recovery: code with a typo')
   await page.getByLabel('Recovery code').fill(firstCode)
   await page.getByRole('button', { name: 'Continue' }).click()
   await page
     .getByRole('heading', { name: 'Save your new recovery code' })
     .waitFor({ timeout: 60_000 })
   await shot(page, 's7-recovery-code')
+  await expectAccessible(page, 'recovery: new recovery code')
   const secondCode = await saveShownCode(page)
   await page.getByRole('heading', { name: 'Overview' }).waitFor()
 

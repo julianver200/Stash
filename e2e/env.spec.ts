@@ -101,6 +101,7 @@ test('paste a .env, copy it back, prod asks first, diff two environments', async
   await openProject(page, 'acme-api')
   await page.getByRole('button', { name: 'New environment' }).click()
   await page.getByLabel('Environment name').fill('qa')
+  await expectAccessible(page, 'new environment')
   await page.getByRole('button', { name: 'Save' }).click()
   await page.getByRole('tab', { name: /^Keys/ }).waitFor()
   await page.getByRole('button', { name: 'Paste .env' }).click()

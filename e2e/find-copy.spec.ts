@@ -54,6 +54,25 @@ test('search a KEY, copy it with Enter, and the clipboard clears after 30 s', as
     ])
     expect(stdout).toContain('x-kde-passwordManagerHint')
   }
+  // macOS and Windows run in CI (Milestone 8): the pasteboard types and clipboard formats.
+  if (process.platform === 'darwin') {
+    const { stdout } = await promisify(execFile)('osascript', [
+      '-l',
+      'JavaScript',
+      '-e',
+      "ObjC.import('AppKit'); $.NSPasteboard.generalPasteboard.types.js.map((t) => t.js).join('\\n')",
+    ])
+    expect(stdout).toContain('org.nspasteboard.ConcealedType')
+  }
+  if (process.platform === 'win32') {
+    const { stdout } = await promisify(execFile)('powershell', [
+      '-STA',
+      '-NoProfile',
+      '-Command',
+      'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join "`n"',
+    ])
+    expect(stdout).toContain('ExcludeClipboardContentFromMonitorProcessing')
+  }
 
   // The value is cleared after 30 s (AC-7).
   await expect.poll(() => clipboardText(app), { timeout: 35_000, intervals: [1000] }).toBe('')

@@ -1,0 +1,42 @@
+name: Release
+
+# A version tag runs the whole CI workflow, then gathers its packages into a DRAFT GitHub
+# release. Nothing is published until the owner reviews the draft and publishes it by hand.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: stash-*
+      # Each package job wrote its own SHA256SUMS; one combined file covers every asset.
+      - run: |
+          mkdir release
+          find artifacts -type f ! -name SHA256SUMS -exec cp -n {} release/ \;
+          # Two packages with one file name would overwrite each other: stop instead.
+          test "$(find artifacts -type f ! -name SHA256SUMS | wc -l)" -eq "$(ls release | wc -l)"
+          cd release && sha256sum * > SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        # A re-run replaces this tag's draft instead of adding a second one; never a published release.
+        run: >
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft | grep -qx true;
+          then gh release delete "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --yes; fi;
+          gh release create "$GITHUB_REF_NAME" release/*
+          --repo "$GITHUB_REPOSITORY" --draft --verify-tag
+          --title "Stash ${GITHUB_REF_NAME#v}"
+          --notes "Unsigned build. Check downloads against SHA256SUMS. See README.md, Install."

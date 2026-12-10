@@ -39,9 +39,17 @@ export function Shell() {
       const st = useVaultStore.getState()
       if (st.mode === 'edit') st.endEdit()
       useVaultStore.setState({ mode: 'list' })
+      // Focus now: the search sits in the header and is always mounted. Deferring it lost the
+      // first keystrokes on a busy page, since Chromium runs input events ahead of timers.
+      searchRef.current?.focus()
+      searchRef.current?.select()
+      // Fallback for when an open sheet or dialog keeps the root inert at this moment; then focus
+      // can only land after React's commit, and e2e/search-focus.spec.ts covers the list path only.
       window.setTimeout(() => {
-        searchRef.current?.focus()
-        searchRef.current?.select()
+        if (document.activeElement !== searchRef.current) {
+          searchRef.current?.focus()
+          searchRef.current?.select()
+        }
       }, 0)
     })
   }, [])
