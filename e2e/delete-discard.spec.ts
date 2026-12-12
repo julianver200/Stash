@@ -73,6 +73,8 @@ test('Discard changes? guards Cancel, Esc, and Ctrl+K; ? opens the shortcuts', a
   await expectAccessible(page, 'discard dialog')
   await dialog.getByRole('button', { name: 'Keep editing' }).click()
   await expect(page.getByLabel('Title')).toHaveValue('GitHub (work)')
+  // Wait out the closing animation, or the next check finds this dialog as it leaves.
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
 
   // The header stays over editors: clicking its search asks once, and Keep editing does not ask again (review fix).
   // The login editor is a modal sheet, so the click lands on its overlay over the header, as a person's would.
