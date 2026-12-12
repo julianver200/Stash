@@ -52,6 +52,16 @@ describe('clipboard guard (PRD AC-7, AC-46; ARCHITECTURE.md 8.7)', () => {
     expect(concealmentMarker('darwin')).toHaveProperty('org.nspasteboard.ConcealedType')
   })
 
+  it('gives every Windows format data, since Electron drops an empty one', () => {
+    const marker = concealmentMarker('win32')
+    expect(Object.keys(marker)).toEqual([
+      'ExcludeClipboardContentFromMonitorProcessing',
+      'CanIncludeInClipboardHistory',
+      'CanUploadToCloudClipboard',
+    ])
+    for (const value of Object.values(marker)) expect(value.length).toBeGreaterThan(0)
+  })
+
   it('clears our value after 30 s and says so', async () => {
     const c = fakeClipboard()
     const t = timers()

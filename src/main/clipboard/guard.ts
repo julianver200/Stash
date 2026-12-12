@@ -11,7 +11,10 @@ export interface ClipboardPort {
   clear(): void
 }
 
-/** Clipboard-history exclusion formats. Linux X11 verified 2026-11-30; the others are unverified. */
+/**
+ * Clipboard-history exclusion formats. Verified present: Linux X11 2026-11-30, macOS and Windows in
+ * CI 2026-12-13. The Windows DWORD values are not read back, and Wayland is unverified.
+ */
 export function concealmentMarker(platform: NodeJS.Platform): Record<string, string> {
   if (platform === 'darwin') return { 'org.nspasteboard.ConcealedType': '' }
   if (platform === 'win32') {
