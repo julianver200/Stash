@@ -1,11 +1,10 @@
 // Lock screen (DESIGN.md components.lock-screen; PRD AC-3, AC-13, AC-14 notice).
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { AlertTriangle } from 'lucide-react'
-import { BrandMark } from '../components/BrandMark'
+import { AlertTriangle, CornerDownLeft } from 'lucide-react'
+import { LockShell } from '../components/LockShell'
 import { Button } from '../components/ui/button'
 import { TextField } from '@/components/TextField'
 import { Figure } from '../components/Figure'
-import { Progress } from '../components/ui/progress'
 import { announce, api, has } from '../lib/api'
 import { useAppStore } from '../stores/useAppStore'
 import { Recovery } from './Recovery'
@@ -91,11 +90,17 @@ export function Unlock() {
   const backoff = wait > 0
 
   return (
-    <div className="lock">
-      <form className="lockcard" onSubmit={submit} aria-busy={busy}>
-        {slow && <Progress label="Unlocking" />}
-        <BrandMark />
-        <h1>Unlock Stash</h1>
+    <LockShell
+      sideTitle="Vault locked"
+      sideCopy="Local encrypted storage. All entries stay on this machine with zero network access."
+      busy={slow}
+      busyLabel="Unlocking"
+    >
+      <form className="lockform" onSubmit={submit} aria-busy={busy}>
+        <div>
+          <h1>Unlock Stash</h1>
+          <p className="locklead">Enter your master password to open your vault.</p>
+        </div>
         {status?.lastLock?.discardedEdit && (
           <div className="notice">
             <AlertTriangle className="i" aria-hidden="true" />
@@ -107,6 +112,7 @@ export function Unlock() {
           label="Master password"
           placeholder="Master password"
           type="password"
+          revealable
           autoFocus
           value={pw}
           error={err === BACKOFF ? null : err}
@@ -122,17 +128,23 @@ export function Unlock() {
           type="submit"
           variant="default"
           size="lg"
-          className="w-full"
+          className="w-full lock-submit"
           disabled={!pw || busy || wait > 0}
         >
-          {slow ? 'Unlocking…' : 'Unlock'}
+          <span>{slow ? 'Unlocking…' : 'Unlock'}</span>
+          <span className="lock-enter" aria-hidden="true">
+            <CornerDownLeft className="size-3.5" />
+          </span>
         </Button>
-        {has('vaultUnlockRecovery') && (
-          <button type="button" className="link" onClick={() => setRecovering(true)}>
-            Forgot password? Use your recovery code
-          </button>
-        )}
+        <div className="lock-foot">
+          {has('vaultUnlockRecovery') ? (
+            <button type="button" className="link" onClick={() => setRecovering(true)}>
+              Forgot password? Use your recovery code
+            </button>
+          ) : null}
+          <span className="meta">Auto-locks when idle</span>
+        </div>
       </form>
-    </div>
+    </LockShell>
   )
 }

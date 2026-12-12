@@ -2,6 +2,7 @@
 import { app, BrowserWindow, nativeTheme, session, type Session } from 'electron'
 import { join } from 'node:path'
 import { APP_ORIGIN } from './protocol'
+import { bindZoomKeys } from './zoom'
 
 /** In-memory partition: no `persist:` prefix, so Chromium writes no cache or storage to disk. */
 export const APP_PARTITION = 'stash'
@@ -67,7 +68,11 @@ export function createMainWindow(): BrowserWindow {
   win.setContentProtection(true)
   // No native menu bar on Windows and Linux (owner decision 2026-12-01): every command is in the app,
   // and Chromium handles text-editing keys without it. macOS keeps its app menu for Cmd+C/V/Q.
-  if (process.platform !== 'darwin') win.removeMenu()
+  // The menu also carried the zoom shortcuts, so main binds them itself (WCAG 1.4.4).
+  if (process.platform !== 'darwin') {
+    win.removeMenu()
+    bindZoomKeys(win.webContents)
+  }
   win.once('ready-to-show', () => win.show())
   void win.loadURL(dev ?? `${APP_ORIGIN}/index.html`)
   return win

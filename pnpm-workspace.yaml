@@ -2,3 +2,5 @@ allowBuilds:
   better-sqlite3: true
   electron: true
   electron-winstaller: false
+patchedDependencies:
+  '@radix-ui/react-select@2.4.1': patches/@radix-ui__react-select@2.4.1.patch

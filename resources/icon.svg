@@ -1,21 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <title>Stash</title>
-  <!-- Colours (DESIGN.md, App icon & tray; Cloud & Slate Blue, 2026-12-01): tile #334155, edge #475569, hatch #CBD5E1 on #E2E8F0, hatch edge #94A3B8, cap #F7F9FB -->
-  <defs>
-    <clipPath id="tile"><rect width="1024" height="1024" rx="225"/></clipPath>
-    <pattern id="hatch" width="36" height="36" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <rect width="36" height="36" fill="#E2E8F0"/>
-      <rect width="13" height="36" fill="#CBD5E1"/>
-    </pattern>
-  </defs>
-  <rect width="1024" height="1024" rx="225" fill="#334155"/>
-  <rect x="8" y="8" width="1008" height="1008" rx="218" fill="none" stroke="#475569" stroke-width="16"/>
-  <g clip-path="url(#tile)">
-    <g transform="rotate(-30 512 512)">
-      <rect x="-240" y="490" width="1504" height="250" fill="url(#hatch)"/>
-      <rect x="-240" y="490" width="1504" height="250" fill="none" stroke="#94A3B8" stroke-width="8"/>
-    </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Stash</title>
+  <!-- Interlock Seal (Cloud & Slate + Dark Vault Blue): tile #0F172A, upper jaw #F7F9FB, lower jaw #7AA2F7 -->
+  <rect width="1024" height="1024" rx="225" fill="#0F172A"/>
+  <g transform="translate(192, 192) scale(2.5)">
+    <path fill="#F7F9FB" d="M 54 24 H 202 A 30 30 0 0 1 232 54 A 6 6 0 0 1 226 60 H 68 A 8 8 0 0 0 60 68 V 134 A 8 8 0 0 0 68 142 H 160 A 8 8 0 0 1 168 150 V 160 A 8 8 0 0 1 160 168 H 32 A 8 8 0 0 1 24 160 V 54 A 30 30 0 0 1 54 24 Z"/>
+    <path fill="#7AA2F7" d="M 202 232 H 54 A 30 30 0 0 1 24 202 A 6 6 0 0 1 30 196 H 188 A 8 8 0 0 0 196 188 V 122 A 8 8 0 0 0 188 114 H 96 A 8 8 0 0 1 88 106 V 96 A 8 8 0 0 1 96 88 H 224 A 8 8 0 0 1 232 96 V 202 A 30 30 0 0 1 202 232 Z"/>
   </g>
-  <circle cx="716" cy="222" r="92" fill="#F7F9FB"/>
-  <circle cx="716" cy="222" r="63" fill="none" stroke="#CBD5E1" stroke-width="14"/>
 </svg>

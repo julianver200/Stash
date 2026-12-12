@@ -46,7 +46,8 @@ export default defineConfig({
       },
     },
     plugins: [react(), tailwindcss(), cspMeta()],
-    // Bundle fonts and images as files: the CSP allows fonts only from 'self' (no data:).
-    build: { assetsInlineLimit: 0 },
+    // Bundle fonts and images as files: the CSP allows fonts only from 'self' (no data:). electron-vite
+    // leaves output unminified by default; minified, the renderer parses well under half the JavaScript on each launch.
+    build: { assetsInlineLimit: 0, minify: true },
   },
 })

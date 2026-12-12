@@ -1,0 +1,44 @@
+diff --git a/dist/index.js b/dist/index.js
+index cbf979150635ccf619d7e74f7681d92b7564eb8b..273bd15bbf9b4333c5425499936f9bd7caa611ae 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -832,15 +832,8 @@ var SelectViewport = /* @__PURE__ */ React.forwardRef(
+     const composedRefs = (0, import_react_compose_refs.useComposedRefs)(forwardedRef, contentContext.onViewportChange);
+     const prevScrollTopRef = React.useRef(0);
+     return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+-        "style",
+-        {
+-          dangerouslySetInnerHTML: {
+-            __html: `[data-radix-select-viewport]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-radix-select-viewport]::-webkit-scrollbar{display:none}`
+-          },
+-          nonce
+-        }
+-      ),
++      // Stash: no inline <style> (style-src 'self' blocks it); the app's themed scrollbar rule applies.
++      null,
+       /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Collection.Slot, { scope: __scopeSelect, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+         import_react_primitive.Primitive.div,
+         {
+diff --git a/dist/index.mjs b/dist/index.mjs
+index c36cf353eb4fd8b223a19d1ad340341add6ab453..ea1669bd3bf179caacb821ba32f4e580c1eb304a 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -762,15 +762,8 @@ var SelectViewport = /* @__PURE__ */ React.forwardRef(
+     const composedRefs = useComposedRefs(forwardedRef, contentContext.onViewportChange);
+     const prevScrollTopRef = React.useRef(0);
+     return /* @__PURE__ */ jsxs(Fragment2, { children: [
+-      /* @__PURE__ */ jsx(
+-        "style",
+-        {
+-          dangerouslySetInnerHTML: {
+-            __html: `[data-radix-select-viewport]{scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;}[data-radix-select-viewport]::-webkit-scrollbar{display:none}`
+-          },
+-          nonce
+-        }
+-      ),
++      // Stash: no inline <style> (style-src 'self' blocks it); the app's themed scrollbar rule applies.
++      null,
+       /* @__PURE__ */ jsx(Collection.Slot, { scope: __scopeSelect, children: /* @__PURE__ */ jsx(
+         Primitive.div,
+         {

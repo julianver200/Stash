@@ -6,10 +6,12 @@ import { Kbd } from '@/components/ui/kbd'
 import type { Meta } from '../../../shared/ipc/meta'
 import type { Row } from '../../../shared/search/search'
 import { rel, unit } from '../lib/format'
+import { useLinger } from '../lib/useLinger'
 import { revealKey, useVaultStore } from '../stores/useVaultStore'
 import { EnvTag } from './EnvTag'
 import { Figure } from './Figure'
 import { KindMark, kindOf } from './KindMark'
+import { HIDE_MS } from './ValueCell'
 
 export const kindName = (m: Meta, key?: string) =>
   key
@@ -70,6 +72,7 @@ export function EntryRow({
   const field = row.key ? 'value' : 'password'
   const rk = revealKey(m.id, field, row.key)
   const shown = useVaultStore((s) => s.revealed[rk])
+  const wipe = useLinger(shown, HIDE_MS, rk)
   const copied = copiedTag === `row:${row.rid}`
   const revealable = !m.damaged && (row.key || m.kind === 'login')
 
@@ -170,15 +173,15 @@ export function EntryRow({
         >
           {shown ? null : <span className="sr">Hidden value. Press Space to reveal.</span>}
           <span className="chip" aria-hidden="true" />
-          <span className="wipe">
-            {shown ? (
+          <span className={`wipe${wipe.leaving ? ' closing' : ''}`}>
+            {wipe.value ? (
               <>
-                <span>
+                <span aria-hidden={wipe.leaving || undefined}>
                   <span className="sr">Value shown: </span>
-                  {shown.value}
+                  {wipe.value.value}
                 </span>
                 <span className="cd" aria-hidden="true">
-                  hides in <Figure value={shown.left} /> s
+                  hides in <Figure value={wipe.value.left} /> s
                 </span>
               </>
             ) : null}

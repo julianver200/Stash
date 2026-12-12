@@ -57,8 +57,13 @@ test('Overview lands after unlock, counts the vault, and draws both charts under
   }))
   expect(lock.sheets).toBeGreaterThan(0)
   expect(lock.overflow).toBe('hidden')
+  // The page behind an open menu is inert, not only aria-hidden, so none of it takes focus (axe aria-hidden-focus).
+  await expect(page.locator('#root')).toHaveJSProperty('inert', true)
+  await expectAccessible(page, 'overview, New menu open')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(page.locator('#root')).toHaveJSProperty('inert', false)
+  await expect(page.getByRole('button', { name: 'New', exact: true })).toBeFocused()
 
   // AC-52: health reads first, then the facts the rail cannot show.
   const health = page.getByRole('heading', { name: 'Vault health', level: 2 })

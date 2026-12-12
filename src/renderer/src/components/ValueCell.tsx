@@ -3,8 +3,12 @@
 // the value's length (AC-9, AC-29).
 import { Check, Copy, Eye, EyeOff } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
+import { useLinger } from '../lib/useLinger'
 import { revealKey, useVaultStore } from '../stores/useVaultStore'
 import { Figure } from './Figure'
+
+/** DESIGN.md motion.hide: the unwipe keyframe's length. */
+export const HIDE_MS = 140
 
 interface Props {
   id: string
@@ -19,6 +23,8 @@ interface Props {
 export function ValueCell({ id, field, keyName, name, secret, plain, copiedWhat }: Props) {
   const rk = revealKey(id, field, keyName)
   const shown = useVaultStore((s) => s.revealed[rk])
+  // On hide the value stays (aria-hidden, like the whole strip) while the frost wipes back over it.
+  const wipe = useLinger(shown, HIDE_MS, rk)
   const copiedTag = useVaultStore((s) => s.copied)
   const reveal = useVaultStore((s) => s.reveal)
   const copy = useVaultStore((s) => s.copy)
@@ -40,7 +46,9 @@ export function ValueCell({ id, field, keyName, name, secret, plain, copiedWhat 
         {secret ? (
           <>
             <span className={`frost${shown ? ' open' : ''}`} aria-hidden="true">
-              <span className="wipe">{shown ? <span>{shown.value}</span> : null}</span>
+              <span className={`wipe${wipe.leaving ? ' closing' : ''}`}>
+                {wipe.value ? <span>{wipe.value.value}</span> : null}
+              </span>
             </span>
             <span className="sr" id={descId}>
               {shown ? `Value shown: ${shown.value}` : 'Hidden value. Press Space to reveal.'}

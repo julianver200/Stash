@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 // lg (36) only on the lock and first-run cards. Variants: outline is DESIGN's secondary, secondary is DESIGN's tonal.
 // Focus uses the global 2px --color-focus outline (app.css), so no ring utilities here.
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border text-control leading-none font-semibold whitespace-nowrap transition-colors duration-120 active:scale-[.98] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border text-control leading-none font-semibold whitespace-nowrap transition-[color,background-color,border-color,scale] duration-120 ease-(--ease) active:scale-[.98] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
