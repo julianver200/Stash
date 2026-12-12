@@ -3,7 +3,7 @@
 // the damaged file aside and never deletes it (PRD edge case, owner decision 2026-12-01).
 import { AlertTriangle } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { BrandMark } from '../components/BrandMark'
+import { LockShell } from '../components/LockShell'
 import { Button } from '../components/ui/button'
 import { api } from '../lib/api'
 import { fdate } from '../lib/format'
@@ -25,9 +25,11 @@ export function Damaged() {
   }
 
   return (
-    <div className="lock">
-      <div className="lockcard">
-        <BrandMark />
+    <LockShell
+      sideTitle="Vault file damaged"
+      sideCopy="Restore a local backup to continue. Stash left the unreadable file untouched."
+    >
+      <div className="lockform">
         <h1>This vault file is damaged.</h1>
         {backups === null ? null : backups.length ? (
           <>
@@ -67,14 +69,14 @@ export function Damaged() {
           </>
         ) : (
           <>
-            <p>
+            <p className="locklead">
               This vault file is damaged and no backup is available. If you exported this vault,
               import that export into a new vault.
             </p>
             <Button
               variant="default"
               size="lg"
-              className="w-full"
+              className="w-full lock-submit"
               onClick={() =>
                 void api.vaultSetAsideDamaged({}).then(async (r) => {
                   if (r.ok) await refresh()
@@ -87,18 +89,20 @@ export function Damaged() {
           </>
         )}
       </div>
-    </div>
+    </LockShell>
   )
 }
 
 export function Newer() {
   return (
-    <div className="lock">
-      <div className="lockcard">
-        <BrandMark />
+    <LockShell
+      sideTitle="Update required"
+      sideCopy="Open this vault with the matching or newer version of Stash."
+    >
+      <div className="lockform">
         <h1>This vault was made by a newer version of Stash.</h1>
-        <p>Update Stash to open it. Stash didn't change the file.</p>
+        <p className="locklead">Update Stash to open it. Stash didn't change the file.</p>
       </div>
-    </div>
+    </LockShell>
   )
 }

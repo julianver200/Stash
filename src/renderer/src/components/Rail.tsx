@@ -13,7 +13,7 @@ import {
   Settings as Gear,
   UserRound,
 } from 'lucide-react'
-import trayIcon from '../../../../resources/tray-template.svg'
+import { BrandMark } from './BrandMark'
 import { displayTitle, listView, type View } from '../../../shared/search/search'
 import { api } from '../lib/api'
 import { useVaultStore, type EditTarget } from '../stores/useVaultStore'
@@ -103,7 +103,7 @@ export function Rail({ onNavigate }: { onNavigate: (go: () => void) => void }) {
         className={`app-drag h-14 shrink-0 flex-row items-center justify-between gap-2.5 border-b border-sidebar-border px-4 py-0 ${MAC ? 'pl-20' : ''}`}
       >
         <span className="brand">
-          <img src={trayIcon} alt="" />
+          <BrandMark size={32} />
           Stash
         </span>
         <AppMenu onNavigate={onNavigate} />

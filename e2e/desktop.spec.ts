@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expectAccessible } from './a11y'
 import { launch } from './helpers'
-import { createVault, PASSWORD, pickOption, shot, unlock } from './journeys'
+import { addKeys, createVault, newProject, PASSWORD, pickOption, shot, unlock } from './journeys'
 
 // PRD P3-15 (AC-27, AC-44, AC-16): theme, auto-lock, rebind the hotkey, launch at login.
 test('Settings: theme applies at once, auto-lock bounds, rebind the hotkey, launch at login', async () => {
@@ -22,10 +22,20 @@ test('Settings: theme applies at once, auto-lock bounds, rebind the hotkey, laun
     await expect(page.getByRole('main')).not.toContainText(word)
   }
 
-  await pickOption(page, 'Theme', 'Light')
+  // An open Select passes axe, and Radix's inline <style> is patched out (patches/), so the CSP blocks nothing.
+  const cspViolations: string[] = []
+  page.on('console', (m) => {
+    if (m.type() === 'error' && m.text().includes('Content Security Policy'))
+      cspViolations.push(m.text())
+  })
+  await page.getByRole('combobox', { name: 'Theme' }).click()
+  await page.getByRole('listbox').waitFor()
+  await expectAccessible(page, 'settings, Theme select open')
+  await page.getByRole('option', { name: 'Light', exact: true }).click()
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
     .toBe('rgb(247, 249, 251)') // DESIGN.md light ground
+  expect(cspViolations).toEqual([])
   await pickOption(page, 'Theme', 'Dark')
   await expect
     .poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors))
@@ -150,5 +160,64 @@ test('auto-lock warns 30 s before, then locks, and says an unsaved edit was disc
   await unlock(page, PASSWORD)
   await page.getByRole('button', { name: 'Logins' }).click()
   await expect(page.getByText('Half-written')).toHaveCount(0)
+  await app.close()
+})
+
+// WCAG 1.4.4: Windows and Linux have no native menu, so main binds the zoom keys itself (src/main/zoom.ts).
+// Playwright's keyboard goes through CDP, which skips before-input-event; sendInputEvent takes the real path.
+test('Ctrl+= / Ctrl+- / Ctrl+0 zoom the window on Windows and Linux', async () => {
+  test.skip(process.platform === 'darwin', 'macOS keeps its app menu, whose View roles zoom')
+  const { app } = await launch()
+  const page = await app.firstWindow()
+  await page.setViewportSize({ width: 1280, height: 820 })
+  await page.getByRole('heading', { name: 'Create your vault' }).waitFor()
+  const press = (keyCode: string, times = 1) =>
+    app.evaluate(
+      ({ BrowserWindow }, { keyCode, times }) => {
+        const wc = BrowserWindow.getAllWindows()[0]!.webContents
+        for (let i = 0; i < times; i++) {
+          wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers: ['control'] })
+          wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers: ['control'] })
+        }
+      },
+      { keyCode, times },
+    )
+  const zoom = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.webContents.getZoomLevel(),
+    )
+  await press('=', 10)
+  await expect.poll(zoom).toBe(4) // 1.2^4 is about 207%, and it stops there
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible()
+  await shot(page, 'first-run-zoom-207')
+  await press('-')
+  await expect.poll(zoom).toBe(3.5)
+  await press('0')
+  await expect.poll(zoom).toBe(0)
+
+  // At 207% the pane is about 360 CSS px wide, and nothing is lost (DESIGN.md Layout, Narrow): the header keeps
+  // New in the window, KEY rows stack with their More button and strip, and list rows do not scroll sideways.
+  await createVault(page)
+  await newProject(page, 'acme-api')
+  await addKeys(page, 'prod', [['STRIPE_SECRET_KEY', 'sk_live_FAKE_prod_value']])
+  await press('=', 8)
+  await expect.poll(zoom).toBe(4)
+  const width = await page.evaluate(() => innerWidth)
+  for (const control of [
+    page.getByRole('banner').getByRole('button', { name: 'New environment' }),
+    page.getByRole('button', { name: 'More for STRIPE_SECRET_KEY' }),
+  ]) {
+    const box = (await control.boundingBox())!
+    expect(box.x + box.width).toBeLessThanOrEqual(width)
+  }
+  expect((await page.locator('.kv .frost').first().boundingBox())!.width).toBeGreaterThan(100)
+  await page
+    .getByRole('navigation', { name: 'Vault' })
+    .getByRole('button', { name: 'All entries' })
+    .click()
+  const list = page.locator('.plist')
+  await expect(list.locator('.prow').first()).toBeVisible()
+  expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await shot(page, 'all-entries-zoom-207')
   await app.close()
 })

@@ -40,6 +40,7 @@ import {
 } from '../../../shared/search/search'
 import { isProdEnv } from '../../../shared/stats/overview'
 import { unit } from '../lib/format'
+import { useLinger } from '../lib/useLinger'
 import { useVaultStore } from '../stores/useVaultStore'
 import { EmptyState } from './EmptyState'
 import { EntryRow } from './EntryRow'
@@ -518,11 +519,13 @@ function EmptyList() {
 
 export function ClipPill() {
   const left = useVaultStore((s) => s.clipLeft)
-  if (left <= 0) return null
+  // When the clipboard clears, the pill fades out on its last count instead of vanishing mid-read.
+  const pill = useLinger(left > 0 ? left : null, 120)
+  if (pill.value === null) return null
   return (
-    <div className="clipbar">
-      <span className="clip">
-        Clipboard clears in <b className="mono">{left}</b> s
+    <div className="clipbar" aria-hidden={pill.leaving || undefined}>
+      <span className={`clip${pill.leaving ? ' leaving' : ''}`}>
+        Clipboard clears in <b className="mono">{pill.value}</b> s
       </span>
     </div>
   )

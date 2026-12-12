@@ -1,31 +1,50 @@
 // Rasterises the tray silhouette (resources/tray-template.svg) into PNGs with no external tools:
-// the SVG is a rounded square masked by a rotated band (with three stripes kept) and a circle, so
-// its geometry is evaluated directly here, 8x8 supersampled. Writes trayTemplate.png / @2x
-// (black; macOS tints it) and tray-dark / tray-light at 16, 24, 32 (and @2x). Run: pnpm icons
+// the SVG is two 180-degree symmetric interlocking jaws (small-size 32x32 grid), evaluated
+// directly here, 8x8 supersampled. Writes trayTemplate.png / @2x (black; macOS tints it) and
+// tray-dark / tray-light at 16, 24, 32 (and @2x). Run: pnpm icons
 import { writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 
 const INK = { template: [0, 0, 0], dark: [0x0f, 0x17, 0x2a], light: [0xe2, 0xe8, 0xf0] } // DESIGN.md ink
 
-/** Coverage test in the SVG's 32x32 user space, mirroring its mask. */
+function inRoundedBox(x, y, x0, y0, x1, y1, r) {
+  if (x < x0 || x > x1 || y < y0 || y > y1) return false
+  const cx = Math.min(Math.max(x, x0 + r), x1 - r)
+  const cy = Math.min(Math.max(y, y0 + r), y1 - r)
+  return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+}
+
+/** Upper-left jaw coverage in the 32x32 SVG space, mirroring tray-template.svg exactly. */
+function insideJaw1(x, y) {
+  // Top bar (3..29, 3..7.5) with 3.75 top-left/top-right corners and 0.75 bottom-right exit tip
+  const topLeft = inRoundedBox(x, y, 3, 3, 14, 14, 3.75) && y <= 7.5
+  const topRight =
+    x >= 6.75 &&
+    x <= 29 &&
+    y >= 3 &&
+    y <= 7.5 &&
+    (x <= 25.25 || y >= 6.75
+      ? x <= 28.25 || y <= 6.75 || (x - 28.25) ** 2 + (y - 6.75) ** 2 <= 0.75 ** 2
+      : (x - 25.25) ** 2 + (y - 6.75) ** 2 <= 3.75 ** 2)
+  // Left spine (3..7.5, 6.75..21) + lower tongue (3..21, 17.75..21)
+  const leftSpine =
+    x >= 3 &&
+    x <= 7.5 &&
+    y >= 6.75 &&
+    y <= 21 &&
+    (x >= 4 || y <= 20 || (x - 4) ** 2 + (y - 20) ** 2 <= 1)
+  const lowerTongue = inRoundedBox(x, y, 3, 17.75, 21, 21, 1)
+  // Two r=1 concave inner fillets at (8.5, 8.5) and (8.5, 16.75)
+  const topFillet =
+    x >= 7.5 && x <= 8.5 && y >= 7.5 && y <= 8.5 && (x - 8.5) ** 2 + (y - 8.5) ** 2 >= 1
+  const botFillet =
+    x >= 7.5 && x <= 8.5 && y >= 16.75 && y <= 17.75 && (x - 8.5) ** 2 + (y - 16.75) ** 2 >= 1
+  return topLeft || topRight || leftSpine || lowerTongue || topFillet || botFillet
+}
+
+/** Coverage test in the SVG's 32x32 user space. */
 function inside(x, y) {
-  // rounded rect 32x32, rx 7
-  const r = 7
-  const cx = Math.min(Math.max(x, r), 32 - r)
-  const cy = Math.min(Math.max(y, r), 32 - r)
-  if ((x - cx) ** 2 + (y - cy) ** 2 > r * r) return false
-  if ((x - 23) ** 2 + (y - 9) ** 2 <= 16) return false // circle cut
-  // band in the frame of rotate(-30 16 16): map the point back by +30 degrees
-  const a = (30 * Math.PI) / 180
-  const dx = x - 16
-  const dy = y - 16
-  const bx = 16 + dx * Math.cos(a) - dy * Math.sin(a)
-  const by = 16 + dx * Math.sin(a) + dy * Math.cos(a)
-  if (by >= 17.5 && by <= 24.5) {
-    const kept = [5, 14.75, 24.5].some((s) => bx >= s && bx <= s + 2.5)
-    if (!kept) return false
-  }
-  return true
+  return insideJaw1(x, y) || insideJaw1(32 - x, 32 - y)
 }
 
 function crc32(buf) {

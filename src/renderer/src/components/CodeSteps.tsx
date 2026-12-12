@@ -88,7 +88,7 @@ export function CodeSteps({
     </H>
   )
   const cancel = (
-    <Button variant="ghost" className="w-full" onClick={onCancel}>
+    <Button variant="ghost" size="lg" className="code-cancel" onClick={onCancel}>
       {cancelLabel}
     </Button>
   )
@@ -112,14 +112,21 @@ export function CodeSteps({
           <StateIcon tone="warn" />
           <span>{RECOVERY_WARNING}</span>
         </div>
-        <Button variant="default" size="lg" className="w-full" onClick={() => setStep('confirm')}>
-          I saved it
-        </Button>
-        <Button variant="ghost" className="w-full" onClick={() => window.print()}>
-          <Printer aria-hidden="true" />
-          Print
-        </Button>
-        {cancel}
+        <div className="code-actions">
+          <Button
+            variant="default"
+            size="lg"
+            className="code-primary"
+            onClick={() => setStep('confirm')}
+          >
+            I saved it
+          </Button>
+          <Button variant="outline" size="lg" className="code-sec" onClick={() => window.print()}>
+            <Printer aria-hidden="true" />
+            Print
+          </Button>
+          {cancel}
+        </div>
         {unsaved}
         {createPortal(<PrintSheet groups={groups} />, document.body)}
       </div>
@@ -164,10 +171,12 @@ export function CodeSteps({
       >
         Continue
       </Button>
-      <Button variant="ghost" className="w-full" onClick={() => setStep('show')}>
-        Show the code again
-      </Button>
-      {cancel}
+      <div className="code-links">
+        <Button variant="ghost" className="code-back" onClick={() => setStep('show')}>
+          Show the code again
+        </Button>
+        {cancel}
+      </div>
       {unsaved}
     </form>
   )

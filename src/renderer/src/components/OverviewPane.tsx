@@ -106,6 +106,16 @@ export function OverviewPane() {
   const stats = useMemo(() => overviewStats(items, minute * 60_000), [items, minute])
   // Same test as the list views (ListPane): an entry in its undo window still counts.
   const vaultEmpty = !items.some((m) => m.kind !== 'project')
+  // The card sheen follows the pointer through CSS variables, written at most once a frame.
+  const sheen = useRef<{ card?: HTMLElement | null; x: number; y: number; frame: number }>({
+    x: 0,
+    y: 0,
+    frame: 0,
+  })
+  useEffect(() => {
+    const s = sheen.current
+    return () => cancelAnimationFrame(s.frame)
+  }, [])
 
   return (
     <main className="pane pane-vt" aria-label="Overview" aria-busy={!loaded}>
@@ -124,13 +134,21 @@ export function OverviewPane() {
           <div
             className="ovw"
             onPointerMove={(e) => {
-              const card = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+              if (e.pointerType !== 'mouse') return
+              sheen.current.card = (e.target as HTMLElement | null)?.closest<HTMLElement>(
                 "[data-slot='card']",
               )
-              if (!card) return
-              const r = card.getBoundingClientRect()
-              card.style.setProperty('--mx', `${Math.round(e.clientX - r.left)}px`)
-              card.style.setProperty('--my', `${Math.round(e.clientY - r.top)}px`)
+              sheen.current.x = e.clientX
+              sheen.current.y = e.clientY
+              // One layout read and one style write per frame, however fast the pointer events arrive.
+              sheen.current.frame ||= requestAnimationFrame(() => {
+                const { card, x, y } = sheen.current
+                sheen.current.frame = 0
+                if (!card?.isConnected) return
+                const r = card.getBoundingClientRect()
+                card.style.setProperty('--mx', `${Math.round(x - r.left)}px`)
+                card.style.setProperty('--my', `${Math.round(y - r.top)}px`)
+              })
             }}
           >
             <Health stats={stats} />

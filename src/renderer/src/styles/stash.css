@@ -1,31 +1,67 @@
 /* Additions beyond the prototype, from DESIGN.md components (first-run, progress, rail footer).
    Colours come only from tokens.css. */
-.lockcard {
-  position: relative;
-  overflow: hidden;
-}
-.lockcard.wide {
-  width: 560px;
-}
-.lockcard h1 {
-  font-size: var(--text-title);
-  font-weight: 700;
-  outline: none;
-}
-.lockcard p {
-  text-wrap: pretty;
-}
-.lockcard .mark {
-  width: 48px;
-  height: 48px;
-}
-.stepl {
-  margin-bottom: -8px;
-}
 .cardform {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.lockstrip-right .cardform {
+  gap: 20px;
+}
+.pwfield {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.pw-eye {
+  position: absolute;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  color: var(--color-ink-muted);
+  transition:
+    background-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+.pw-eye:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+.code-actions,
+.code-links {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.code-actions > *,
+.code-links > * {
+  width: 100%;
+}
+.lockstrip .code-actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.lockstrip .code-actions > * {
+  width: auto;
+}
+.lockstrip .code-primary {
+  flex: 1;
+}
+.lockstrip .code-links {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-ground-line);
+}
+.lockstrip .code-links > * {
+  width: auto;
 }
 .fieldset {
   display: flex;
@@ -44,6 +80,7 @@
 }
 .row.two > * {
   flex: 1;
+  min-width: 140px;
 }
 
 .rcode {
@@ -58,6 +95,9 @@
   padding: 16px 20px;
   font-size: var(--text-data);
 }
+.lockstrip .rcode {
+  border: 1px solid var(--color-ground-line);
+}
 .rcode .rn {
   color: var(--color-ink-muted);
   margin-right: 12px;
@@ -68,11 +108,6 @@
   background: var(--color-ground-line);
   overflow: hidden;
   position: relative;
-}
-.lockcard > .progress {
-  position: absolute;
-  inset: 0 0 auto;
-  border-radius: 0;
 }
 .progress span {
   position: absolute;
@@ -89,9 +124,16 @@
     transform: translateX(340%);
   }
 }
+/* reduced motion: the busy state stays readable as a full bar breathing in place instead of a travelling segment */
+@keyframes breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .progress span {
-    animation: none;
+    width: 100%;
+    animation: breathe 1.6s ease-in-out infinite;
   }
 }
 
@@ -283,10 +325,24 @@
   white-space: nowrap;
 }
 .pkeys .frost {
+  --slant: 18px;
   height: 18px;
 }
 .kv:has(.kmore) {
   grid-template-columns: 240px minmax(0, 1fr) 28px;
+}
+/* compact: a KEY row with a More menu stacks too (DESIGN.md detail.stack-below): name and More on top, the value under them.
+   Without this the 240px KEY track holds at any width, and at high zoom the value column, strip included, shrinks to nothing. */
+@media (max-width: 1179px) {
+  .kv:has(.kmore) {
+    grid-template-columns: minmax(0, 1fr) 28px;
+  }
+  .kv:has(.kmore) > .kmore {
+    grid-area: 1 / 2;
+  }
+  .kv:has(.kmore) > .vgrp {
+    grid-column: 1 / -1;
+  }
 }
 .diffpick {
   max-width: 240px;
@@ -510,6 +566,7 @@
 /* the stamp itself is the one .stamp in app.css (AC-12); the row only spaces it from the title */
 .prow.void .stamp {
   margin-left: 8px;
+  animation: stamp 140ms var(--ease);
 }
 .prow.void .undo {
   display: inline-flex;
@@ -605,13 +662,6 @@
   width: 100%;
 }
 
-/* slides in opaque, so nothing behind it shows through mid-motion */
-@keyframes sheetin {
-  from {
-    transform: translateX(100%);
-  }
-}
-
 /* KEY rows share the sheet's narrower width in proportion instead of a fixed 240px KEY column */
 
 /* Overview: card layout, pane entrance, @starting-style choreography, and CSSOM pointer sheen. */
@@ -675,8 +725,10 @@
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
 }
-.ovw [data-slot='card']:hover::after {
-  opacity: 1;
+@media (hover: hover) {
+  .ovw [data-slot='card']:hover::after {
+    opacity: 1;
+  }
 }
 .ovw-health {
   list-style: none;
@@ -775,12 +827,10 @@ button.ovw-row:focus-visible {
     transform: scaleX(0);
   }
 }
+/* reduced motion: the pane and its sections still fade in (opacity carries the arrival), without the 6px rise */
 @media (prefers-reduced-motion: reduce) {
-  .pane-vt {
-    animation: none;
-  }
   .ovw > * {
-    transition: none;
+    transition-property: opacity;
   }
   .ovw [data-slot='card']::after {
     display: none;

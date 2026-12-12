@@ -131,7 +131,8 @@ export function DetailPane({ backLabel }: { backLabel: string }) {
 
   if (m.kind === 'environment')
     return <EnvDetail key={m.id} m={m} project={project} openedKey={key} />
-  if (m.kind === 'login') return <LoginDetail m={m} />
+  // Keyed by login too: no field state, reveal included, carries over to the next login.
+  if (m.kind === 'login') return <LoginDetail key={m.id} m={m} />
   // Keyed by note: a body never carries over from the previous note (Stage 5 review).
   return <NoteDetail key={m.id} m={m} project={project} />
 }

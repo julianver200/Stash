@@ -1,17 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-  <title>Stash</title>
-  <!-- One-colour silhouette for the tray. macOS: export as trayTemplate.png / @2x (black, tinted by the OS). Windows/Linux: export light and dark PNGs at 16, 24, 32. -->
-  <defs>
-    <mask id="cut">
-      <rect width="32" height="32" rx="7" fill="#fff"/>
-      <g transform="rotate(-30 16 16)">
-        <rect x="-8" y="17.5" width="48" height="7" fill="#000"/>
-        <rect x="5" y="17.5" width="2.5" height="7" fill="#fff"/>
-        <rect x="14.75" y="17.5" width="2.5" height="7" fill="#fff"/>
-        <rect x="24.5" y="17.5" width="2.5" height="7" fill="#fff"/>
-      </g>
-      <circle cx="23" cy="9" r="4" fill="#000"/>
-    </mask>
-  </defs>
-  <rect width="32" height="32" rx="7" fill="#000" mask="url(#cut)"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">Stash</title>
+  <!-- One-colour Interlock Seal silhouette (small-size 28-unit S-channel cut scaled 0.125 onto 32x32). -->
+  <path fill="#000000" d="M 6.75 3 H 25.25 A 3.75 3.75 0 0 1 29 6.75 A 0.75 0.75 0 0 1 28.25 7.5 H 8.5 A 1 1 0 0 0 7.5 8.5 V 16.75 A 1 1 0 0 0 8.5 17.75 H 20 A 1 1 0 0 1 21 18.75 V 20 A 1 1 0 0 1 20 21 H 4 A 1 1 0 0 1 3 20 V 6.75 A 3.75 3.75 0 0 1 6.75 3 Z"/>
+  <path fill="#000000" d="M 25.25 29 H 6.75 A 3.75 3.75 0 0 1 3 25.25 A 0.75 0.75 0 0 1 3.75 24.5 H 23.5 A 1 1 0 0 0 24.5 23.5 V 15.25 A 1 1 0 0 0 23.5 14.25 H 12 A 1 1 0 0 1 11 13.25 V 12 A 1 1 0 0 1 12 11 H 28 A 1 1 0 0 1 29 12 V 25.25 A 3.75 3.75 0 0 1 25.25 29 Z"/>
 </svg>
