@@ -79,7 +79,7 @@ test('search a KEY, copy it with Enter, and the clipboard clears after 30 s', as
 
   // Enter on a Login copies its password (AC-6); Recent lists it (AC-47).
   await page.keyboard.press('Control+k')
-  await page.keyboard.press('Control+a')
+  await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.type('github')
   await page.keyboard.press('Enter')
   await expect.poll(() => clipboardText(app)).toBe('hunter2-github')
