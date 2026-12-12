@@ -71,7 +71,14 @@ test('search a KEY, copy it with Enter, and the clipboard clears after 30 s', as
       '-Command',
       'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join "`n"',
     ])
-    expect(stdout).toContain('ExcludeClipboardContentFromMonitorProcessing')
+    // All three: Electron once dropped one of them without an error (CI, 2026-12-13).
+    for (const format of [
+      'ExcludeClipboardContentFromMonitorProcessing',
+      'CanIncludeInClipboardHistory',
+      'CanUploadToCloudClipboard',
+    ]) {
+      expect(stdout).toContain(format)
+    }
   }
 
   // The value is cleared after 30 s (AC-7).
