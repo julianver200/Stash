@@ -44,9 +44,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb xclip python3-xlib
+        run: sudo apt-get update && sudo apt-get install -y xvfb xclip python3-xlib openbox
+      # A window manager, so minimize and restore work (single-instance.spec.ts, AC-48).
       - if: runner.os == 'Linux'
-        run: xvfb-run -a pnpm test:e2e
+        run: xvfb-run -a sh -c 'openbox & pnpm test:e2e'
       - if: runner.os != 'Linux'
         run: pnpm test:e2e
 

@@ -43,8 +43,9 @@ test('login with a generated password and 2FA; copy username, password, and code
   await page.getByRole('button', { name: 'Generate password' }).click()
   await page.getByLabel('Length').fill('32')
   await page.getByRole('button', { name: 'Use generated password' }).click()
+  // The generator answers over IPC, so wait for the field instead of reading it at once.
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue(/^.{32}$/)
   const generated = await page.getByLabel('Password', { exact: true }).inputValue()
-  expect(generated).toHaveLength(32)
 
   // Failure state: an invalid secret blocks Save with the copy deck error.
   await page.getByLabel('2FA secret').fill('not a secret!')

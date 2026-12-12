@@ -31,7 +31,7 @@ test('qualifiers, chips, filters, and sort', async () => {
   await expect(page.getByRole('option')).toHaveCount(1)
   await expect(page.getByRole('option').first()).toContainText('STRIPE_SECRET_KEY')
 
-  await page.keyboard.press('Control+a')
+  await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.type('stripe')
   await page.getByRole('button', { name: 'KEY', exact: true }).click()
   await page.getByRole('button', { name: 'prod', exact: true }).click()

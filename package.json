@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
     "test:e2e": "pnpm build && playwright test",
-    "test:e2e:netlog": "pnpm build && STASH_NETLOG=1 playwright test e2e/netlog.spec.ts",
+    "test:e2e:netlog": "pnpm build && playwright test e2e/netlog.spec.ts",
     "lint": "eslint . --max-warnings 0",
     "format:check": "prettier --check .",
     "build": "electron-vite build",

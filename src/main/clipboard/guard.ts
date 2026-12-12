@@ -16,7 +16,8 @@ export function concealmentMarker(platform: NodeJS.Platform): Record<string, str
   if (platform === 'darwin') return { 'org.nspasteboard.ConcealedType': '' }
   if (platform === 'win32') {
     return {
-      ExcludeClipboardContentFromMonitorProcessing: '',
+      // Non-empty: Electron drops a custom format with no data on Windows (seen in CI 2026-12-13).
+      ExcludeClipboardContentFromMonitorProcessing: '\u0000\u0000\u0000\u0000',
       CanIncludeInClipboardHistory: '\u0000\u0000\u0000\u0000',
       CanUploadToCloudClipboard: '\u0000\u0000\u0000\u0000',
     }
