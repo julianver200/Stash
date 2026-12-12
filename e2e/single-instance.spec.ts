@@ -27,7 +27,11 @@ test('a second launch exits and restores the first window', async () => {
     )
     .toBe(true)
 
-  const second = spawn(electronPath, [MAIN, `--user-data-dir=${userData}`], { stdio: 'ignore' })
+  // Playwright adds --no-sandbox on Linux for the first launch; the second needs it too on CI.
+  const sandbox = process.platform === 'linux' ? ['--no-sandbox'] : []
+  const second = spawn(electronPath, [...sandbox, MAIN, `--user-data-dir=${userData}`], {
+    stdio: 'ignore',
+  })
   const code = await new Promise<number | null>((resolve) => second.on('exit', resolve))
   expect(code).toBe(0)
 
