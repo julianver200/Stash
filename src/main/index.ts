@@ -95,6 +95,7 @@ if (!app.requestSingleInstanceLock()) {
         mainWindow.webContents.reload()
       }
     },
+    onHealthUpdated: () => sendEvent(mainWindow, 'event:vault-health-updated', {}),
   })
 
   app.on('second-instance', showWindow)

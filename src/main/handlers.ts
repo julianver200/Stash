@@ -7,6 +7,7 @@ import type { VaultService } from './session/vault-service'
 import { parseDotenv } from './env/dotenv'
 import { formatDotenv } from './env/format'
 import { generate } from './generator/generator'
+import { ratePassword } from './generator/strength'
 import { codeBlock, linkUrl, parseMarkdown } from '../shared/markdown/parse'
 import { saveSettings } from './settings/settings-store'
 import { parseTotp, totpAt } from './totp/totp'
@@ -83,15 +84,32 @@ export function registerHandlers(g: Gateway, d: HandlerDeps): void {
     d.vault.lock('manual')
     return {}
   })
-  g.register('entry:list', () => ({ items: d.vault.items().list() }))
-  g.register('entry:reveal', ({ id, field, key }) => ({
-    value: fieldValue(d.vault.items(), id, field, key),
-    hidesInSeconds: REVEAL_SECONDS,
-  }))
-  g.register('entry:copy', async ({ id, field, key, part }) => {
+  g.register('entry:list', () => d.vault.listEntries())
+  g.register('entry:reveal', ({ id, field, key, historyIndex }) => {
+    const store = d.vault.items()
+    if (historyIndex !== undefined) {
+      if (field !== 'password' && field !== 'totp' && field !== 'value') {
+        throw new AppError('INVALID_INPUT')
+      }
+      return {
+        value: store.readHistoryValue(id, field, historyIndex, key),
+        hidesInSeconds: REVEAL_SECONDS,
+      }
+    }
+    return {
+      value: fieldValue(store, id, field, key),
+      hidesInSeconds: REVEAL_SECONDS,
+    }
+  })
+  g.register('entry:copy', async ({ id, field, key, part, historyIndex }) => {
     const store = d.vault.items()
     let value: string
-    if (field === 'body') {
+    if (historyIndex !== undefined) {
+      if (part || (field !== 'password' && field !== 'totp' && field !== 'value')) {
+        throw new AppError('INVALID_INPUT')
+      }
+      value = store.readHistoryValue(id, field, historyIndex, key)
+    } else if (field === 'body') {
       // A whole note body is never copied: only one code block or one link URL (AC-23, AC-36).
       if (!part) throw new AppError('INVALID_INPUT')
       const blocks = parseMarkdown(fieldValue(store, id, 'body'))
@@ -120,8 +138,12 @@ export function registerHandlers(g: Gateway, d: HandlerDeps): void {
       totp = parseTotp(i.totp.uri)
       if (!totp) throw new AppError('INVALID_INPUT')
     }
-    const { id, title, username, url, password, notes } = i
-    return { id: d.vault.items().saveLogin({ id, title, username, url, password, notes, totp }) }
+    const { id, title, username, url, password, notes, expiresAt } = i
+    const savedId = d.vault
+      .items()
+      .saveLogin({ id, title, username, url, password, notes, totp, expiresAt })
+    d.vault.refreshPasswordAudit([savedId])
+    return { id: savedId }
   })
   g.register('note:save', (i) => ({ id: d.vault.items().saveNote(i) }))
   g.register('env:paste-preview', ({ text }) => {
@@ -166,11 +188,34 @@ export function registerHandlers(g: Gateway, d: HandlerDeps): void {
     return totpAt(s.totp, Date.now())
   })
   g.register('generator:generate', (i) => ({ value: generate(i) }))
-  g.register('entry:delete', ({ ids }) => d.vault.items().deleteEntries(ids))
+  g.register('password:strength', ({ password }) => ({ level: ratePassword(password) }))
+  g.register('entry:duplicate', ({ id }) => {
+    const next = d.vault.items().duplicateEntry(id)
+    d.vault.refreshPasswordAudit([next])
+    return { id: next }
+  })
+  g.register('env:duplicate', ({ id, name, copyValues }) => ({
+    id: d.vault.items().duplicateEnv(id, name, copyValues),
+  }))
+  g.register('entry:restore-history', ({ id, field, key, index }) => {
+    d.vault.items().restoreHistory(id, field, index, key)
+    d.vault.refreshPasswordAudit([id])
+    return {}
+  })
+  g.register('entry:delete-history', ({ id, field, key, index }) => {
+    d.vault.items().deleteHistory(id, field, index, key)
+    return {}
+  })
+  g.register('entry:delete', ({ ids }) => {
+    const res = d.vault.items().deleteEntries(ids)
+    d.vault.refreshPasswordAudit()
+    return res
+  })
   g.register('env:delete', ({ id }) => d.vault.items().deleteEnv(id))
   g.register('project:delete', ({ id }) => d.vault.items().deleteProject(id))
   g.register('entry:undo-delete', ({ ids }) => {
     d.vault.items().undoDelete(ids)
+    d.vault.refreshPasswordAudit()
     return {}
   })
   g.register('app:editor-dirty', ({ dirty }) => {
@@ -204,8 +249,8 @@ export function registerHandlers(g: Gateway, d: HandlerDeps): void {
   )
   g.register('vault:regenerate-recovery', ({ password }) => d.vault.regenerateRecovery(password))
   g.register('backup:list', () => ({ backups: d.vault.listBackups() }))
-  g.register('backup:restore', ({ index }) => {
-    d.vault.restoreBackup(index)
+  g.register('backup:restore', ({ index, preUpgrade }) => {
+    d.vault.restoreBackup(preUpgrade ? { preUpgrade: true } : { index: index! })
     return {}
   })
   g.register('vault:set-aside-damaged', () => {

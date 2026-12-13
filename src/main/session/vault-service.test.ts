@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   writeFileSync,
 } from 'node:fs'
 import { openVault } from '../db/open'
@@ -575,5 +576,152 @@ describe('stale pending code (Stage 7 review pass 2)', () => {
     copyFileSync(other.path, foreign)
     await s.vs.changePassword('pw', 'new')
     expect(existsSync(foreign)).toBe(true)
+  })
+})
+
+import { createHash } from 'node:crypto'
+import {
+  copyCheckedInV1Fixture,
+  FIXTURE_V1_PASSWORD,
+  FIXTURE_V1_RECOVERY,
+} from '../db/fixtures/build'
+import { FORMAT_VERSION } from '../db/schema'
+
+describe('v1 to v3 upgrade and pre-upgrade backup lifecycle (AC-80, AC-81)', () => {
+  it('upgrades checked-in v1 fixture (with damaged item and kept backups) straight to v3 with Before upgrade backup', async () => {
+    const { dir, vaultPath: path } = copyCheckedInV1Fixture()
+
+    let healthEvents = 0
+    const vs = new VaultService({
+      path,
+      onHealthUpdated: () => {
+        healthEvents++
+      },
+    })
+    await vs.unlock(FIXTURE_V1_PASSWORD)
+    expect(vs.state()).toBe('UNLOCKED')
+
+    const backups = vs.listBackups()
+    expect(backups.some((b) => b.preUpgrade === true)).toBe(true)
+    const pre = readdirSync(dir).filter((f) => f.startsWith('vault.db.pre-upgrade.'))
+    expect(pre).toHaveLength(1)
+
+    const items = vs.items().list()
+    expect(items.some((m) => m.damaged)).toBe(true)
+    expect(items.some((m) => m.kind === 'login')).toBe(true)
+    expect(items.some((m) => m.kind === 'environment')).toBe(true)
+    expect(items.some((m) => m.kind === 'note')).toBe(true)
+
+    // Wait briefly for post-unlock background password audit.
+    await new Promise((r) => setTimeout(r, 50))
+    const listed = vs.listEntries()
+    expect(listed.passwordCheckPending).toBe(false)
+    expect(healthEvents).toBeGreaterThanOrEqual(1)
+
+    vs.lock('manual')
+    const h = openVault(path, 'ro')
+    expect(h.header.formatVersion).toBe(FORMAT_VERSION)
+    closeVault(h)
+
+    // Kept backups were also upgraded header-only to v3.
+    for (const bak of readdirSync(dir).filter((f) => f.startsWith('vault.db.bak.'))) {
+      const hb = openVault(join(dir, bak), 'ro')
+      expect(hb.header.formatVersion).toBe(FORMAT_VERSION)
+      closeVault(hb)
+    }
+
+    // Credential event deletes the pre-upgrade backup (AC-67).
+    await vs.unlock(FIXTURE_V1_PASSWORD)
+    await vs.changePassword(FIXTURE_V1_PASSWORD, 'new-pass-123')
+    expect(readdirSync(dir).filter((f) => f.startsWith('vault.db.pre-upgrade.'))).toHaveLength(0)
+    vs.lock('manual')
+  })
+
+  it('failed pre-upgrade backup leaves v1 vault byte-identical and throws MIGRATION_FAILED without marking damaged', async () => {
+    const posix = process.platform !== 'win32' && process.getuid?.() !== 0
+    if (!posix) return
+    const { dir, vaultPath: path } = copyCheckedInV1Fixture()
+    const beforeHash = createHash('sha256').update(readFileSync(path)).digest('hex')
+    const vs = new VaultService({ path })
+    chmodSync(dir, 0o500)
+    try {
+      await expect(vs.unlock(FIXTURE_V1_PASSWORD)).rejects.toMatchObject({
+        code: 'MIGRATION_FAILED',
+      })
+      expect(vs.isDamaged()).toBe(false)
+    } finally {
+      chmodSync(dir, 0o700)
+    }
+    const afterHash = createHash('sha256').update(readFileSync(path)).digest('hex')
+    expect(afterHash).toBe(beforeHash)
+    const h = openVault(path, 'ro')
+    expect(h.header.formatVersion).toBe(1)
+    closeVault(h)
+  })
+
+  it('recovery unlock on a v1 vault upgrades directly to v3 via credential rotation', async () => {
+    const { vaultPath: path } = copyCheckedInV1Fixture()
+    const vs = new VaultService({ path })
+    const pend = await vs.unlockRecovery(FIXTURE_V1_RECOVERY, 'recovered-pass-1')
+    vs.confirmRecovery(groupsFor(pend))
+    expect(vs.state()).toBe('UNLOCKED')
+    vs.lock('manual')
+    const h = openVault(path, 'ro')
+    expect(h.header.formatVersion).toBe(FORMAT_VERSION)
+    closeVault(h)
+  })
+
+  it('sweeps pre-upgrade backup after 30 days on unlock', async () => {
+    const { dir, vaultPath: path } = copyCheckedInV1Fixture()
+    let nowMs = Date.UTC(2026, 11, 13, 12, 0, 0)
+    const vs = new VaultService({ path, now: () => nowMs })
+    await vs.unlock(FIXTURE_V1_PASSWORD)
+    expect(readdirSync(dir).filter((f) => f.startsWith('vault.db.pre-upgrade.'))).toHaveLength(1)
+    vs.lock('manual')
+
+    nowMs += 31 * 86_400_000
+    await vs.unlock(FIXTURE_V1_PASSWORD)
+    expect(readdirSync(dir).filter((f) => f.startsWith('vault.db.pre-upgrade.'))).toHaveLength(0)
+    vs.lock('manual')
+  })
+})
+
+describe('post-unlock password audit lifecycle (AC-58, AC-60)', () => {
+  it('computes weak/reused flags asynchronously, zeroes keys on lock, and tracks undo deletes', async () => {
+    const s = service()
+    const r = await s.vs.create('pw')
+    s.vs.confirmRecovery(groupsFor(r))
+    const a = s.vs.items().saveLogin({ title: 'A', password: 'password123' })
+    const b = s.vs.items().saveLogin({ title: 'B', password: 'password123' })
+    const c = s.vs.items().saveLogin({ title: 'C', password: '' })
+    s.vs.lock('manual')
+
+    await s.vs.unlock('pw')
+    await new Promise((res) => setTimeout(res, 50))
+    const list1 = s.vs.listEntries()
+    expect(list1.passwordCheckPending).toBe(false)
+    expect(list1.items.find((m) => m.id === a)).toMatchObject({
+      passwordStrength: 'weak',
+      weak: true,
+      reused: true,
+    })
+    expect(list1.items.find((m) => m.id === b)?.reused).toBe(true)
+    expect(list1.items.find((m) => m.id === c)?.weak).toBeUndefined()
+
+    // Deleting B into undo window clears reused on A; undo restores it (AC-60).
+    s.vs.items().deleteEntries([b])
+    s.vs.refreshPasswordAudit()
+    const list2 = s.vs.listEntries()
+    expect(list2.items.find((m) => m.id === a)?.reused).toBe(false)
+
+    s.vs.items().undoDelete([b])
+    s.vs.refreshPasswordAudit()
+    const list3 = s.vs.listEntries()
+    expect(list3.items.find((m) => m.id === a)?.reused).toBe(true)
+
+    const auditKey = s.vs.auditKeyForTest()
+    expect(auditKey?.some((byte) => byte !== 0)).toBe(true)
+    s.vs.lock('manual')
+    expect(auditKey?.every((byte) => byte === 0)).toBe(true)
   })
 })

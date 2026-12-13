@@ -4,6 +4,7 @@ import { randomBytes, randomInt, randomUUID as randomUUIDv4, timingSafeEqual } f
 import { existsSync, renameSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import type { LockReason, State, VaultStatus } from '../../shared/ipc/channels'
+import type { Meta } from '../../shared/ipc/meta'
 import { CryptoError } from '../crypto/errors'
 import { encodeH, type Header } from '../crypto/header'
 import { calibrateKdf, deriveKek, type KdfParams } from '../crypto/kdf'
@@ -12,12 +13,18 @@ import { hpkeDeriveKeyPair, openDekWithRecovery, sealDekToRecovery } from '../cr
 import { checkRecoveryFields } from '../crypto/recovery-fields'
 import {
   backupVerified,
+  deletePreUpgradeBackups,
   listBackups,
   needsDailyBackup,
   restoreBackup,
   rotateBackups,
+  sweepPreUpgradeBackups,
   takeBackup,
+  takePreUpgradeBackup,
+  type BackupTarget,
 } from '../db/backup'
+import { migrate, upgradeEligibleCopies } from '../db/migrate'
+import { FORMAT_VERSION } from '../db/schema'
 import { rewriteAll } from '../db/rotate'
 import { openExport, readExport, writeExport } from '../db/export'
 import { encodeRecoveryCode, newRecoveryCode, recoveryGroups } from '../crypto/recovery-code'
@@ -27,6 +34,7 @@ import { checkHeaderMac, closeVault, createVault } from '../db/repo'
 import { AppError } from '../ipc/gateway'
 import { ItemStore } from '../vault/store'
 import { Backoff } from './backoff'
+import { PasswordAudit } from './password-audit'
 
 const PENDING_MS = 10 * 60 * 1000
 
@@ -49,6 +57,7 @@ export interface VaultServiceOptions {
   now?: () => number
   calibrate?: () => Promise<KdfParams>
   onLocked?: (reason: LockReason, wasUnlocked: boolean) => void
+  onHealthUpdated?: () => void
 }
 
 /** Crockford reading for typed groups: case-insensitive, O as 0, I and L as 1. */
@@ -69,7 +78,9 @@ export class VaultService {
   private readonly now: () => number
   private readonly calibrate: () => Promise<KdfParams>
   private readonly onLocked: (reason: LockReason, wasUnlocked: boolean) => void
+  private readonly onHealthUpdated: () => void
   private readonly backoff: Backoff
+  private readonly audit = new PasswordAudit()
   private busy = false
   private handle: VaultHandle | null = null
   private dek: Buffer | null = null
@@ -90,6 +101,7 @@ export class VaultService {
     this.now = o.now ?? Date.now
     this.calibrate = o.calibrate ?? (() => calibrateKdf())
     this.onLocked = o.onLocked ?? (() => {})
+    this.onHealthUpdated = o.onHealthUpdated ?? (() => {})
     this.backoff = new Backoff(this.now)
     this.importBackoff = new Backoff(this.now)
   }
@@ -134,7 +146,7 @@ export class VaultService {
       this.assertEpoch(epoch)
       code = newRecoveryCode()
       const header: Header = {
-        formatVersion: 1,
+        formatVersion: FORMAT_VERSION,
         vaultKind: 1,
         vaultId: randomBytes(16),
         kdfAlg: params.alg,
@@ -235,6 +247,7 @@ export class VaultService {
     this.damaged = false
     this.backoff.reset()
     this.dailyBackup()
+    if (this.itemStore) this.audit.start(this.itemStore, () => this.onHealthUpdated())
   }
 
   // ---- credential events (ADR 0002 table) ----
@@ -417,6 +430,7 @@ export class VaultService {
       }
       this.importBackoff.reset()
       this.dropImport(importId)
+      this.refreshPasswordAudit()
       return { ...r, damaged: r.damaged + damaged }
     } catch (e) {
       const ae = asAppError(e)
@@ -442,23 +456,24 @@ export class VaultService {
     return dirname(this.path)
   }
 
-  listBackups(): { index: number; createdAt: string; verified: boolean }[] {
+  listBackups(): { index: number; createdAt: string; verified: boolean; preUpgrade?: boolean }[] {
     this.assertBackupAccess()
-    return listBackups(this.backupDir).map(({ index, createdAt, path }) => ({
+    return listBackups(this.backupDir).map(({ index, createdAt, path, preUpgrade }) => ({
       index,
       createdAt,
       // Unlocked: does it open with the current key? Locked (damaged vault): cannot be checked.
       verified: this.dek ? backupVerified(path, this.dek) : true,
+      ...(preUpgrade ? { preUpgrade: true } : {}),
     }))
   }
 
   /** Keeps a safety copy, swaps the file, and locks. Unlock then uses the current password. */
-  restoreBackup(index: number): void {
+  restoreBackup(target: BackupTarget): void {
     this.assertBackupAccess()
     this.dropPending()
     if (this.state() === 'UNLOCKED') this.lock('manual')
     try {
-      restoreBackup(this.backupDir, this.path, index)
+      restoreBackup(this.backupDir, this.path, target, this.now())
     } catch (e) {
       throw asAppError(e)
     }
@@ -533,6 +548,7 @@ export class VaultService {
   ): Header {
     const h: Header = {
       ...base,
+      formatVersion: FORMAT_VERSION,
       kdfAlg: params.alg,
       kdfMKib: params.mKib,
       kdfT: params.t,
@@ -590,6 +606,7 @@ export class VaultService {
       fresh = undefined
     }
     rotateBackups(this.backupDir, oldDek, newDek, header, fresh)
+    deletePreUpgradeBackups(this.backupDir)
     oldDek.fill(0)
     return true
   }
@@ -655,6 +672,16 @@ export class VaultService {
         throw e
       }
       checkHeaderMac(h, dek)
+      if (h.header.formatVersion < FORMAT_VERSION) {
+        const livePreHeader = { ...h.header }
+        try {
+          takePreUpgradeBackup(h, dek, this.backupDir, this.now())
+          migrate(h, { kek, dek }, FORMAT_VERSION)
+        } catch {
+          throw new AppError('MIGRATION_FAILED')
+        }
+        upgradeEligibleCopies(this.backupDir, livePreHeader, h.header, dek)
+      }
       this.itemStore = ItemStore.open(h, dek)
       this.handle = h
       this.dek = dek
@@ -676,7 +703,9 @@ export class VaultService {
           fresh.fill(0) // not committed: the old key stays, and the next unlock retries
         }
       }
+      sweepPreUpgradeBackups(this.backupDir, this.dek!, this.now())
       this.dailyBackup()
+      this.audit.start(this.itemStore, () => this.onHealthUpdated())
     } catch (e) {
       const ae = asAppError(e)
       if (ae.code === 'CORRUPT_VAULT' || ae.code === 'NOT_A_VAULT') this.damaged = true
@@ -703,6 +732,7 @@ export class VaultService {
     } catch {
       // Keep locking.
     }
+    this.audit.clear()
     this.dek?.fill(0)
     this.dek = null
     this.dropPending()
@@ -731,6 +761,23 @@ export class VaultService {
   items(): ItemStore {
     if (!this.itemStore) throw new AppError('LOCKED')
     return this.itemStore
+  }
+
+  listEntries(): { items: Meta[]; passwordCheckPending: boolean } {
+    const store = this.items()
+    return {
+      items: store.list((id, meta) => this.audit.overlay(id, meta)),
+      passwordCheckPending: this.audit.isPending(),
+    }
+  }
+
+  refreshPasswordAudit(changedIds?: string[]): void {
+    if (!this.itemStore) return
+    this.audit.onMutate(this.itemStore, changedIds)
+  }
+
+  auditKeyForTest(): Buffer | null {
+    return this.audit.keyForTest()
   }
 
   /** Tests only: the live DEK buffer, to prove it is zeroed on lock. */

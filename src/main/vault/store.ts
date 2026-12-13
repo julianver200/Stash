@@ -1,7 +1,6 @@
 // ItemStore: the unlocked vault's items. It decrypts every meta blob once at unlock, opens a
 // secret blob only on demand, and writes one item (or one transaction) at a time.
 import { randomUUID } from 'node:crypto'
-import type { HistoryField } from '../../shared/ipc/schemas'
 import type { Meta } from '../../shared/ipc/meta'
 import { openItem, sealItem, type ItemPart } from '../crypto/item'
 import { subkeys, zeroSubkeys } from '../crypto/subkeys'
@@ -32,6 +31,7 @@ import {
   type NoteSecret,
 } from './items'
 
+type HistoryField = 'password' | 'totp' | 'value'
 type Loaded = { meta: ItemMeta; damaged?: false } | { meta: null; damaged: true }
 
 const DEFAULT_ENVS = ['dev', 'staging', 'prod'] as const
