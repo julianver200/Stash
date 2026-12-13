@@ -1,12 +1,22 @@
 // ItemStore: the unlocked vault's items. It decrypts every meta blob once at unlock, opens a
 // secret blob only on demand, and writes one item (or one transaction) at a time.
 import { randomUUID } from 'node:crypto'
+import type { HistoryField } from '../../shared/ipc/schemas'
 import type { Meta } from '../../shared/ipc/meta'
 import { openItem, sealItem, type ItemPart } from '../crypto/item'
 import { subkeys, zeroSubkeys } from '../crypto/subkeys'
 import type { VaultHandle } from '../db/open'
 import { deleteItems, putItem, readAllMeta, readSecret, transaction } from '../db/repo'
 import { AppError } from '../ipc/gateway'
+import {
+  envHistoryAt,
+  loginHistoryAt,
+  mergeHistory,
+  pruneEnvHistory,
+  pruneLoginHistory,
+  pushHistory,
+  sameTotp,
+} from './history'
 import {
   bytesToUuid,
   EnvMeta,
@@ -44,7 +54,7 @@ export interface SaveEnvInput {
   id?: string
   projectId: string
   name: string
-  rows: { key: string; value?: string }[]
+  rows: { key: string; value?: string; expiresAt?: string | null; renamedFrom?: string }[]
 }
 export interface SaveLoginInput {
   id?: string
@@ -55,6 +65,7 @@ export interface SaveLoginInput {
   notes?: string
   /** undefined keeps the stored 2FA secret; null removes it. */
   totp?: LoginSecret['totp'] | null
+  expiresAt?: string | null
 }
 export interface SaveNoteInput {
   id?: string
@@ -120,7 +131,12 @@ export class ItemStore {
   }
 
   /** What entry:list returns: metadata only (ipc.md Items: read). */
-  list(): Meta[] {
+  list(
+    overlay?: (
+      id: string,
+      meta: ItemMeta,
+    ) => Partial<Pick<Meta, 'passwordStrength' | 'weak' | 'reused'>>,
+  ): Meta[] {
     const out: Meta[] = []
     for (const [id, it] of this.items) {
       if (it.damaged) {
@@ -129,9 +145,19 @@ export class ItemStore {
       }
       const m = it.meta
       const p = this.pending.get(id)
-      out.push({ id, ...m, ...(p ? { voidUntil: new Date(p.until).toISOString() } : {}) } as Meta)
+      const extra = !p && overlay ? overlay(id, m) : {}
+      out.push({
+        id,
+        ...m,
+        ...extra,
+        ...(p ? { voidUntil: new Date(p.until).toISOString() } : {}),
+      } as Meta)
     }
     return out
+  }
+
+  isPending(id: string): boolean {
+    return this.pending.has(id)
   }
 
   has(id: string): boolean {
@@ -220,27 +246,85 @@ export class ItemStore {
       }
     }
     const seen = new Set<string>()
+    const seenRenames = new Set<string>()
     for (const r of input.rows) {
       if (seen.has(r.key)) throw new AppError('INVALID_INPUT')
       seen.add(r.key)
+      if (r.renamedFrom) {
+        if (seenRenames.has(r.renamedFrom)) throw new AppError('INVALID_INPUT')
+        seenRenames.add(r.renamedFrom)
+      }
     }
     const ts = this.now().toISOString()
     const prev = input.id ? this.expect(input.id, 'environment') : null
     if (prev && prev.projectId !== input.projectId) throw new AppError('INVALID_INPUT')
-    const old = input.id ? (this.readSecret(input.id) as EnvSecret).values : {}
+    const oldSecret: EnvSecret = input.id
+      ? (this.readSecret(input.id) as EnvSecret)
+      : { values: {} }
+    const old = oldSecret.values
+    const nextHistory: Record<string, { value: string; replacedAt: string }[]> = {
+      ...(oldSecret.history ?? {}),
+    }
     const values: Record<string, string> = {}
     const rotated: Record<string, string> = {}
+    const expires: Record<string, string> = {}
+    const consumedOld = new Set<string>()
     for (const r of input.rows) {
+      const srcKey = r.renamedFrom ?? r.key
+      if (r.renamedFrom && (!prev || !Object.hasOwn(old, r.renamedFrom))) {
+        throw new AppError('INVALID_INPUT')
+      }
       // Own properties only: a KEY may be named constructor, toString, or valueOf.
-      const stored = Object.hasOwn(old, r.key)
+      const stored = Object.hasOwn(old, srcKey)
       if (r.value === undefined) {
         if (!stored) throw new AppError('INVALID_INPUT')
-        values[r.key] = old[r.key]!
-      } else values[r.key] = r.value
-      const was = prev && Object.hasOwn(prev.rotated, r.key) ? prev.rotated[r.key] : undefined
-      if (stored && r.value !== undefined && r.value !== old[r.key]) rotated[r.key] = ts
-      else if (was) rotated[r.key] = was
+        values[r.key] = old[srcKey]!
+      } else {
+        values[r.key] = r.value
+      }
+      if (r.renamedFrom && r.renamedFrom !== r.key && Object.hasOwn(nextHistory, r.renamedFrom)) {
+        nextHistory[r.key] = mergeHistory(
+          Object.hasOwn(nextHistory, r.key) ? nextHistory[r.key] : undefined,
+          nextHistory[r.renamedFrom],
+        )
+        delete nextHistory[r.renamedFrom]
+      }
+      const wasRotated =
+        prev && Object.hasOwn(prev.rotated, srcKey) ? prev.rotated[srcKey] : undefined
+      if (stored && r.value !== undefined && r.value !== old[srcKey]) {
+        rotated[r.key] = ts
+        if (old[srcKey] !== '') {
+          nextHistory[r.key] = pushHistory(
+            Object.hasOwn(nextHistory, r.key) ? nextHistory[r.key] : undefined,
+            old[srcKey]!,
+            ts,
+          )
+        }
+      } else if (wasRotated) {
+        rotated[r.key] = wasRotated
+      }
+      if (r.expiresAt === null) {
+        // cleared explicitly
+      } else if (r.expiresAt !== undefined) {
+        expires[r.key] = r.expiresAt
+      } else if (prev?.expires && Object.hasOwn(prev.expires, srcKey)) {
+        expires[r.key] = prev.expires[srcKey]!
+      }
+      if (stored) consumedOld.add(srcKey)
     }
+    if (prev) {
+      for (const oldKey of prev.keys) {
+        if (!consumedOld.has(oldKey) && Object.hasOwn(old, oldKey) && old[oldKey] !== '') {
+          nextHistory[oldKey] = pushHistory(
+            Object.hasOwn(nextHistory, oldKey) ? nextHistory[oldKey] : undefined,
+            old[oldKey]!,
+            ts,
+          )
+        }
+      }
+    }
+    const secret = pruneEnvHistory({ values, history: nextHistory })
+    const historyAt = envHistoryAt(secret)
     const id = input.id ?? randomUUID()
     const meta = EnvMeta.parse({
       kind: 'environment',
@@ -248,11 +332,13 @@ export class ItemStore {
       name,
       keys: input.rows.map((r) => r.key),
       rotated,
+      ...(Object.keys(expires).length ? { expires } : {}),
+      ...(historyAt ? { historyAt } : {}),
       createdAt: prev?.createdAt ?? ts,
       updatedAt: ts,
       ...(prev?.lastCopiedAt ? { lastCopiedAt: prev.lastCopiedAt } : {}),
     })
-    this.write(id, meta, { values })
+    this.write(id, meta, secret)
     return id
   }
 
@@ -262,19 +348,42 @@ export class ItemStore {
     const old: LoginSecret = input.id
       ? (this.readSecret(input.id) as LoginSecret)
       : { password: '', notes: '' }
-    const secret: LoginSecret = {
+    let passwordHistory = old.passwordHistory
+    let totpHistory = old.totpHistory
+    if (
+      prev &&
+      input.password !== undefined &&
+      input.password !== old.password &&
+      old.password !== ''
+    ) {
+      passwordHistory = pushHistory(passwordHistory, old.password, ts)
+    }
+    if (prev && old.totp) {
+      const removed = input.totp === null
+      const replaced =
+        input.totp !== undefined && input.totp !== null && !sameTotp(old.totp, input.totp)
+      if (removed || replaced) totpHistory = pushHistory(totpHistory, old.totp, ts)
+    }
+    const rawSecret: LoginSecret = {
       ...old,
       ...(input.password !== undefined ? { password: input.password } : {}),
       ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      ...(passwordHistory ? { passwordHistory } : {}),
+      ...(totpHistory ? { totpHistory } : {}),
     }
-    if (input.totp === null) delete secret.totp
-    else if (input.totp !== undefined) secret.totp = input.totp
+    if (input.totp === null) delete rawSecret.totp
+    else if (input.totp !== undefined) rawSecret.totp = input.totp
+    const secret = pruneLoginHistory(rawSecret)
+    const historyAt = loginHistoryAt(secret)
+    const expiresAt = input.expiresAt === null ? undefined : (input.expiresAt ?? prev?.expiresAt)
     const meta = LoginMeta.parse({
       kind: 'login',
       title: input.title.trim(),
       username: input.username ?? prev?.username ?? '',
       url: input.url ?? prev?.url ?? '',
       hasTotp: Boolean(secret.totp),
+      ...(expiresAt ? { expiresAt } : {}),
+      ...(historyAt ? { historyAt } : {}),
       createdAt: prev?.createdAt ?? ts,
       updatedAt: ts,
       ...(prev?.lastCopiedAt ? { lastCopiedAt: prev.lastCopiedAt } : {}),
@@ -354,7 +463,7 @@ export class ItemStore {
     }))
   }
 
-  /** AC-40: one transaction rewrites both environments; the value never leaves main. */
+  /** AC-40, AC-64, AC-75: one transaction rewrites both environments; carries rotated, expires, and history. */
   moveKey(from: string, to: string, key: string, replace = false): void {
     if (from === to) throw new AppError('INVALID_INPUT')
     const src = this.expect(from, 'environment')
@@ -362,43 +471,346 @@ export class ItemStore {
     if (src.projectId !== dst.projectId) throw new AppError('INVALID_INPUT')
     if (!src.keys.includes(key)) throw new AppError('NOT_FOUND')
     if (dst.keys.includes(key) && !replace) throw new AppError('KEY_EXISTS')
-    const sv = { ...(this.readSecret(from) as EnvSecret).values }
-    const dv = { ...(this.readSecret(to) as EnvSecret).values }
+    const srcSec = this.readSecret(from) as EnvSecret
+    const dstSec = this.readSecret(to) as EnvSecret
+    const sv = { ...srcSec.values }
+    const dv = { ...dstSec.values }
+    const srcHistory = { ...(srcSec.history ?? {}) }
+    const dstHistory = { ...(dstSec.history ?? {}) }
     const ts = this.now().toISOString()
     const moved = Object.hasOwn(sv, key) ? sv[key]! : ''
     const replacing = Object.hasOwn(dv, key) && dv[key] !== moved
+    if (replacing && dv[key] !== '') {
+      dstHistory[key] = pushHistory(
+        Object.hasOwn(dstHistory, key) ? dstHistory[key] : undefined,
+        dv[key]!,
+        ts,
+      )
+    }
+    if (Object.hasOwn(srcHistory, key)) {
+      dstHistory[key] = mergeHistory(
+        Object.hasOwn(dstHistory, key) ? dstHistory[key] : undefined,
+        srcHistory[key],
+      )
+      delete srcHistory[key]
+    }
     dv[key] = moved
     delete sv[key]
     const srcRotated = { ...src.rotated }
-    const carried = Object.hasOwn(srcRotated, key) ? srcRotated[key] : undefined
+    const carriedRotated = Object.hasOwn(srcRotated, key) ? srcRotated[key] : undefined
     delete srcRotated[key]
     const dstRotated = { ...dst.rotated }
     // Replacing a different value in the target is a rotation there, as an edit would be.
     if (replacing) dstRotated[key] = ts
-    else if (carried) dstRotated[key] = carried
+    else if (carriedRotated) dstRotated[key] = carriedRotated
     else delete dstRotated[key]
+    const srcExpires = { ...(src.expires ?? {}) }
+    const carriedExpiry = Object.hasOwn(srcExpires, key) ? srcExpires[key] : undefined
+    delete srcExpires[key]
+    const dstExpires = { ...(dst.expires ?? {}) }
+    if (carriedExpiry) dstExpires[key] = carriedExpiry
+    else if (replacing) delete dstExpires[key]
+    const nextSrcSecret = pruneEnvHistory({ values: sv, history: srcHistory })
+    const nextDstSecret = pruneEnvHistory({ values: dv, history: dstHistory })
+    const srcHistoryAt = envHistoryAt(nextSrcSecret)
+    const dstHistoryAt = envHistoryAt(nextDstSecret)
+    const { expires: _se, historyAt: _sh, ...srcBase } = src
+    const { expires: _de, historyAt: _dh, ...dstBase } = dst
+    void _se
+    void _sh
+    void _de
+    void _dh
     this.atomically(() => {
       this.write(
         from,
         EnvMeta.parse({
-          ...src,
+          ...srcBase,
           keys: src.keys.filter((k) => k !== key),
           rotated: srcRotated,
+          ...(Object.keys(srcExpires).length ? { expires: srcExpires } : {}),
+          ...(srcHistoryAt ? { historyAt: srcHistoryAt } : {}),
           updatedAt: ts,
         }),
-        { values: sv },
+        nextSrcSecret,
       )
       this.write(
         to,
         EnvMeta.parse({
-          ...dst,
+          ...dstBase,
           keys: dst.keys.includes(key) ? dst.keys : [...dst.keys, key],
           rotated: dstRotated,
+          ...(Object.keys(dstExpires).length ? { expires: dstExpires } : {}),
+          ...(dstHistoryAt ? { historyAt: dstHistoryAt } : {}),
           updatedAt: ts,
         }),
-        { values: dv },
+        nextDstSecret,
       )
     })
+  }
+
+  /** AC-61, AC-75: copy a Login or Secure Note in main, dropping TOTP and history. */
+  duplicateEntry(id: string): string {
+    const it = this.items.get(id)
+    if (!it) throw new AppError('NOT_FOUND')
+    if (it.damaged) throw new AppError('CORRUPT_ENTRY')
+    const m = it.meta
+    if (m.kind !== 'login' && m.kind !== 'note') throw new AppError('INVALID_INPUT')
+    const titleTaken = (candidate: string) =>
+      [...this.items.values()].some(
+        (x) => !x.damaged && x.meta.kind === m.kind && sameName(x.meta.title, candidate),
+      )
+    const base = m.title.trim()
+    const withSuffix = (suffix: string) => `${base.slice(0, 256 - suffix.length)}${suffix}`
+    let title = withSuffix(' (copy)')
+    let n = 1
+    while (titleTaken(title)) title = withSuffix(` (copy ${++n})`)
+    const ts = this.now().toISOString()
+    const nextId = randomUUID()
+    if (m.kind === 'login') {
+      const s = this.readSecret(id) as LoginSecret
+      const meta = LoginMeta.parse({
+        kind: 'login',
+        title,
+        username: m.username,
+        url: m.url,
+        hasTotp: false,
+        ...(m.expiresAt ? { expiresAt: m.expiresAt } : {}),
+        createdAt: ts,
+        updatedAt: ts,
+      })
+      const secret: LoginSecret = { password: s.password, notes: s.notes }
+      this.write(nextId, meta, secret)
+      return nextId
+    }
+    const s = this.readSecret(id) as NoteSecret
+    const meta = NoteMeta.parse({
+      kind: 'note',
+      title,
+      ...(m.projectId ? { projectId: m.projectId } : {}),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+    this.write(nextId, meta, { body: s.body })
+    return nextId
+  }
+
+  /** AC-62, AC-75: duplicate an environment in the same project without rotated dates or history. */
+  duplicateEnv(id: string, name: string, copyValues: boolean): string {
+    const src = this.expect(id, 'environment')
+    const trimmed = name.trim()
+    for (const [, it] of this.items) {
+      if (
+        !it.damaged &&
+        it.meta.kind === 'environment' &&
+        it.meta.projectId === src.projectId &&
+        sameName(it.meta.name, trimmed)
+      ) {
+        throw new AppError('NAME_TAKEN')
+      }
+    }
+    const ts = this.now().toISOString()
+    const nextId = randomUUID()
+    const srcValues = copyValues ? (this.readSecret(id) as EnvSecret).values : {}
+    const values: Record<string, string> = {}
+    for (const k of src.keys) {
+      values[k] = copyValues && Object.hasOwn(srcValues, k) ? srcValues[k]! : ''
+    }
+    const meta = EnvMeta.parse({
+      kind: 'environment',
+      projectId: src.projectId,
+      name: trimmed,
+      keys: [...src.keys],
+      rotated: {},
+      ...(copyValues && src.expires ? { expires: { ...src.expires } } : {}),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+    this.write(nextId, meta, { values })
+    return nextId
+  }
+
+  /** AC-76: read a single archived value on demand; never returns a list. */
+  readHistoryValue(id: string, field: HistoryField, index: number, key?: string): string {
+    const it = this.items.get(id)
+    if (!it) throw new AppError('NOT_FOUND')
+    if (it.damaged) throw new AppError('CORRUPT_ENTRY')
+    if (it.meta.kind === 'login') {
+      if (field === 'value' || key !== undefined) throw new AppError('INVALID_INPUT')
+      const s = this.readSecret(id) as LoginSecret
+      const item = field === 'password' ? s.passwordHistory?.[index] : s.totpHistory?.[index]
+      if (!item) throw new AppError('NOT_FOUND')
+      return field === 'password'
+        ? (item as { value: string }).value
+        : (item as { value: { secret: string } }).value.secret
+    }
+    if (it.meta.kind === 'environment' && field === 'value') {
+      if (!key) throw new AppError('INVALID_INPUT')
+      const s = this.readSecret(id) as EnvSecret
+      const list = s.history && Object.hasOwn(s.history, key) ? s.history[key] : undefined
+      const item = list?.[index]
+      if (!item) throw new AppError('NOT_FOUND')
+      return item.value
+    }
+    throw new AppError('INVALID_INPUT')
+  }
+
+  /** AC-77, AC-82: restore one archived value (or removed KEY) without altering KEY expiry. */
+  restoreHistory(id: string, field: HistoryField, index: number, key?: string): void {
+    const it = this.items.get(id)
+    if (!it) throw new AppError('NOT_FOUND')
+    if (it.damaged) throw new AppError('CORRUPT_ENTRY')
+    const ts = this.now().toISOString()
+    if (it.meta.kind === 'login') {
+      if (field === 'value' || key !== undefined) throw new AppError('INVALID_INPUT')
+      const m = it.meta
+      const old = this.readSecret(id) as LoginSecret
+      if (field === 'password') {
+        const entry = old.passwordHistory?.[index]
+        if (!entry) throw new AppError('NOT_FOUND')
+        if (entry.value === old.password) return
+        const nextHist =
+          old.password !== ''
+            ? pushHistory(old.passwordHistory, old.password, ts)
+            : old.passwordHistory
+        const secret = pruneLoginHistory({
+          ...old,
+          password: entry.value,
+          ...(nextHist ? { passwordHistory: nextHist } : {}),
+        })
+        const historyAt = loginHistoryAt(secret)
+        const { historyAt: _ha, ...base } = m
+        void _ha
+        this.write(
+          id,
+          LoginMeta.parse({
+            ...base,
+            ...(historyAt ? { historyAt } : {}),
+            updatedAt: ts,
+          }),
+          secret,
+        )
+        return
+      }
+      const entry = old.totpHistory?.[index]
+      if (!entry) throw new AppError('NOT_FOUND')
+      if (sameTotp(old.totp, entry.value)) return
+      const nextHist = old.totp ? pushHistory(old.totpHistory, old.totp, ts) : old.totpHistory
+      const secret = pruneLoginHistory({
+        ...old,
+        totp: entry.value,
+        ...(nextHist ? { totpHistory: nextHist } : {}),
+      })
+      const historyAt = loginHistoryAt(secret)
+      const { historyAt: _ha, ...base } = m
+      void _ha
+      this.write(
+        id,
+        LoginMeta.parse({
+          ...base,
+          hasTotp: true,
+          ...(historyAt ? { historyAt } : {}),
+          updatedAt: ts,
+        }),
+        secret,
+      )
+      return
+    }
+    if (it.meta.kind === 'environment' && field === 'value') {
+      if (!key) throw new AppError('INVALID_INPUT')
+      const m = it.meta
+      const old = this.readSecret(id) as EnvSecret
+      const list = old.history && Object.hasOwn(old.history, key) ? old.history[key] : undefined
+      const entry = list?.[index]
+      if (!entry) throw new AppError('NOT_FOUND')
+      const live = m.keys.includes(key)
+      if (live && Object.hasOwn(old.values, key) && old.values[key] === entry.value) return
+      const nextValues = { ...old.values, [key]: entry.value }
+      const nextHistory = { ...(old.history ?? {}) }
+      if (live && Object.hasOwn(old.values, key) && old.values[key] !== '') {
+        nextHistory[key] = pushHistory(nextHistory[key], old.values[key]!, ts)
+      }
+      const secret = pruneEnvHistory({ values: nextValues, history: nextHistory })
+      const historyAt = envHistoryAt(secret)
+      const { historyAt: _ha, ...base } = m
+      void _ha
+      this.write(
+        id,
+        EnvMeta.parse({
+          ...base,
+          keys: live ? m.keys : [...m.keys, key],
+          rotated: { ...m.rotated, [key]: ts },
+          ...(historyAt ? { historyAt } : {}),
+          updatedAt: ts,
+        }),
+        secret,
+      )
+      return
+    }
+    throw new AppError('INVALID_INPUT')
+  }
+
+  /** AC-78: delete a single archived entry or clear all history on an entry. */
+  deleteHistory(id: string, field?: HistoryField, index?: number, key?: string): void {
+    const it = this.items.get(id)
+    if (!it) throw new AppError('NOT_FOUND')
+    if (it.damaged) throw new AppError('CORRUPT_ENTRY')
+    const ts = this.now().toISOString()
+    if (it.meta.kind === 'login') {
+      const m = it.meta
+      const old = this.readSecret(id) as LoginSecret
+      const next: LoginSecret = { ...old }
+      if (field === undefined) {
+        if (index !== undefined || key !== undefined) throw new AppError('INVALID_INPUT')
+        delete next.passwordHistory
+        delete next.totpHistory
+      } else if (field === 'password' && index !== undefined && key === undefined) {
+        if (!old.passwordHistory?.[index]) throw new AppError('NOT_FOUND')
+        next.passwordHistory = old.passwordHistory.filter((_, i) => i !== index)
+      } else if (field === 'totp' && index !== undefined && key === undefined) {
+        if (!old.totpHistory?.[index]) throw new AppError('NOT_FOUND')
+        next.totpHistory = old.totpHistory.filter((_, i) => i !== index)
+      } else {
+        throw new AppError('INVALID_INPUT')
+      }
+      const secret = pruneLoginHistory(next)
+      const historyAt = loginHistoryAt(secret)
+      const { historyAt: _ha, ...base } = m
+      void _ha
+      this.write(
+        id,
+        LoginMeta.parse({ ...base, ...(historyAt ? { historyAt } : {}), updatedAt: ts }),
+        secret,
+      )
+      return
+    }
+    if (it.meta.kind === 'environment') {
+      const m = it.meta
+      const old = this.readSecret(id) as EnvSecret
+      const nextHist = { ...(old.history ?? {}) }
+      if (field === undefined) {
+        if (index !== undefined || key !== undefined) throw new AppError('INVALID_INPUT')
+        for (const k of Object.keys(nextHist)) delete nextHist[k]
+      } else if (field === 'value' && key && index !== undefined) {
+        const arr = Object.hasOwn(nextHist, key) ? nextHist[key] : undefined
+        if (!arr?.[index]) throw new AppError('NOT_FOUND')
+        const filtered = arr.filter((_, i) => i !== index)
+        if (filtered.length) nextHist[key] = filtered
+        else delete nextHist[key]
+      } else {
+        throw new AppError('INVALID_INPUT')
+      }
+      const secret = pruneEnvHistory({ values: old.values, history: nextHist })
+      const historyAt = envHistoryAt(secret)
+      const { historyAt: _ha, ...base } = m
+      void _ha
+      this.write(
+        id,
+        EnvMeta.parse({ ...base, ...(historyAt ? { historyAt } : {}), updatedAt: ts }),
+        secret,
+      )
+      return
+    }
+    throw new AppError('INVALID_INPUT')
   }
 
   // ---- delete with undo (AC-22): nothing touches disk until the 8 s window ends ----

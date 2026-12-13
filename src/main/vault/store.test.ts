@@ -111,7 +111,7 @@ describe('environments (AC-32, AC-45)', () => {
       name: 'qa',
       rows: [{ key: 'A' }, { key: 'B', value: '20' }],
     })
-    expect(store.readSecret(eid)).toEqual({ values: { A: '1', B: '20' } })
+    expect(store.readSecret(eid)).toMatchObject({ values: { A: '1', B: '20' } })
     const m = store.list().find((x) => x.id === eid)!
     expect(m.keys).toEqual(['A', 'B'])
     expect(Object.keys(m.rotated ?? {})).toEqual(['B'])
@@ -257,7 +257,7 @@ describe('Stage 4: paste, diff, move (AC-10, AC-12, AC-40)', () => {
       { key: 'B', value: 'b' },
     ])
     expect(r).toEqual({ saved: 2 })
-    expect(store.readSecret(dev)).toEqual({ values: { KEEP: 'k', A: 'new', B: 'b' } })
+    expect(store.readSecret(dev)).toMatchObject({ values: { KEEP: 'k', A: 'new', B: 'b' } })
     expect(store.list().find((m) => m.id === dev)?.keys).toEqual(['KEEP', 'A', 'B'])
   })
 
@@ -339,7 +339,7 @@ describe('Stage 4: paste, diff, move (AC-10, AC-12, AC-40)', () => {
     expect(code(() => store.moveKey(env('dev'), env('prod'), 'K'))).toBe('KEY_EXISTS')
     expect(store.readSecret(env('dev'))).toEqual({ values: { K: 'dev' } })
     store.moveKey(env('dev'), env('prod'), 'K', true)
-    expect(store.readSecret(env('prod'))).toEqual({ values: { K: 'dev' } })
+    expect(store.readSecret(env('prod'))).toMatchObject({ values: { K: 'dev' } })
     expect(store.readSecret(env('dev'))).toEqual({ values: {} })
   })
 
@@ -376,7 +376,7 @@ describe('KEY names that shadow Object built-ins (Stage 3 review)', () => {
       name: 'qa',
       rows: [{ key: 'constructor' }, { key: 'valueOf', value: 'v' }],
     })
-    expect(store.readSecret(id)).toEqual({ values: { constructor: 'c', valueOf: 'v' } })
+    expect(store.readSecret(id)).toMatchObject({ values: { constructor: 'c', valueOf: 'v' } })
   })
 })
 
@@ -611,6 +611,18 @@ describe('delete races (Stage 5 review)', () => {
     const id = store.saveLogin({ title: 'x', password: 'p' })
     store.deleteEntries([id])
     h.db.close() // every write now fails
+    expect(
+      EnvMeta.parse({
+        kind: 'environment',
+        projectId: '3f8a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b',
+        name: 'prod',
+        keys: ['A'],
+        rotated: {},
+        expires: { A: '2027-01-01' },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }).expires,
+    ).toEqual({ A: '2027-01-01' })
     expect(() => advance(8000)).not.toThrow()
     expect(store.list().find((m) => m.id === id)?.voidUntil).toBeUndefined()
     expect(code(() => store.undoDelete([id]))).toBe('NOT_FOUND')
@@ -628,6 +640,18 @@ describe('delete races (Stage 5 review)', () => {
       if (calls++ === 0) throw new Error('first group fails')
       original(p)
     }
+    expect(
+      EnvMeta.parse({
+        kind: 'environment',
+        projectId: '3f8a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b',
+        name: 'prod',
+        keys: ['A'],
+        rotated: {},
+        expires: { A: '2027-01-01' },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }).expires,
+    ).toEqual({ A: '2027-01-01' })
     expect(() => store.commitPending()).not.toThrow()
     expect(readAllMeta(h).map((r) => r.id.length)).toHaveLength(1)
   })
@@ -654,5 +678,193 @@ describe('import naming (Stage 7 review)', () => {
       .filter((m) => m.kind === 'project')
       .map((m) => m.name!)
     expect(names.some((n) => n.endsWith(' (imported)') && n.length === 128)).toBe(true)
+  })
+})
+
+import { readFileSync } from 'node:fs'
+import { EnvMeta } from './items'
+
+describe('expiry dates, duplication, and value history (v1.1 + v1.2)', () => {
+  it('EnvMeta rejects an expires key not listed in keys (ADR 0004 Confirmation)', () => {
+    expect(
+      EnvMeta.parse({
+        kind: 'environment',
+        projectId: '3f8a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b',
+        name: 'prod',
+        keys: ['A'],
+        rotated: {},
+        expires: { A: '2027-01-01' },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }).expires,
+    ).toEqual({ A: '2027-01-01' })
+    expect(() =>
+      EnvMeta.parse({
+        kind: 'environment',
+        projectId: '3f8a1c2e-4b5d-4e6f-8a9b-0c1d2e3f4a5b',
+        name: 'prod',
+        keys: ['A'],
+        rotated: {},
+        expires: { B: '2027-01-01' },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }),
+    ).toThrow()
+  })
+
+  it('Login and KEY expiry dates persist, clear on null, and carry across moveKey (AC-64)', () => {
+    const v = opened()
+    const lid = v.store.saveLogin({ title: 'GH', password: 'pw1', expiresAt: '2027-03-01' })
+    expect(v.store.list().find((m) => m.id === lid)?.expiresAt).toBe('2027-03-01')
+    v.store.saveLogin({ id: lid, title: 'GH', expiresAt: null })
+    expect(v.store.list().find((m) => m.id === lid)?.expiresAt).toBeUndefined()
+
+    const pid = v.store.saveProject({ name: 'acme' })
+    const envs = v.store.list().filter((m) => m.kind === 'environment' && m.projectId === pid)
+    const dev = envs.find((e) => e.name === 'dev')!
+    const prod = envs.find((e) => e.name === 'prod')!
+    v.store.saveEnv({
+      id: dev.id,
+      projectId: pid,
+      name: 'dev',
+      rows: [{ key: 'API_KEY', value: 'v1', expiresAt: '2027-02-01' }],
+    })
+    v.store.moveKey(dev.id, prod.id, 'API_KEY')
+    expect(v.store.list().find((m) => m.id === dev.id)?.expires).toBeUndefined()
+    expect(v.store.list().find((m) => m.id === prod.id)?.expires).toEqual({
+      API_KEY: '2027-02-01',
+    })
+    closeVault(v.h)
+  })
+
+  it('tracks Login password and TOTP history, skips unchanged saves, restores, and clears securely (AC-74..79)', () => {
+    const v = opened()
+    const lid = v.store.saveLogin({
+      title: 'Bank',
+      password: 'OLD_SECRET_VALUE_ZZZ',
+      totp: { secret: 'JBSWY3DPEHPK3PXP', digits: 6, period: 30, algorithm: 'SHA1' },
+    })
+    // Saving identical password adds no history.
+    v.store.saveLogin({ id: lid, title: 'Bank', password: 'OLD_SECRET_VALUE_ZZZ' })
+    expect(v.store.list().find((m) => m.id === lid)?.historyAt).toBeUndefined()
+
+    // Changing password and replacing TOTP pushes old values.
+    v.store.saveLogin({
+      id: lid,
+      title: 'Bank',
+      password: 'NEW_SECRET_VALUE_AAA',
+      totp: { secret: 'NB2W45DFOIZA====', digits: 6, period: 30, algorithm: 'SHA1' },
+    })
+    const meta = v.store.list().find((m) => m.id === lid)!
+    expect(JSON.stringify(meta)).not.toContain('OLD_SECRET_VALUE_ZZZ')
+    expect(JSON.stringify(meta)).not.toContain('JBSWY3DPEHPK3PXP')
+    expect(v.store.readHistoryValue(lid, 'password', 0)).toBe('OLD_SECRET_VALUE_ZZZ')
+    expect(v.store.readHistoryValue(lid, 'totp', 0)).toBe('JBSWY3DPEHPK3PXP')
+
+    // Restoring password pushes current and skips no-op when restoring equal value.
+    v.store.restoreHistory(lid, 'password', 0)
+    expect(v.store.readSecret(lid)).toMatchObject({ password: 'OLD_SECRET_VALUE_ZZZ' })
+    expect(v.store.readHistoryValue(lid, 'password', 0)).toBe('NEW_SECRET_VALUE_AAA')
+    const countBeforeNoop = v.store.list().find((m) => m.id === lid)?.historyAt
+    v.store.saveLogin({ id: lid, title: 'Bank', password: 'OLD_SECRET_VALUE_ZZZ' })
+    expect(v.store.list().find((m) => m.id === lid)?.historyAt).toEqual(countBeforeNoop)
+
+    // Delete a single password history entry leaves remaining password + TOTP history intact.
+    v.store.deleteHistory(lid, 'password', 0)
+    expect(v.store.readHistoryValue(lid, 'password', 0)).toBe('OLD_SECRET_VALUE_ZZZ')
+    v.store.deleteHistory(lid, 'password', 0)
+    expect(code(() => v.store.readHistoryValue(lid, 'password', 0))).toBe('NOT_FOUND')
+    expect(v.store.readHistoryValue(lid, 'totp', 0)).toBe('JBSWY3DPEHPK3PXP')
+
+    // Duplicate strips TOTP and all history, keeps password & expiry (AC-61, AC-75).
+    v.store.saveLogin({ id: lid, title: 'Bank', expiresAt: '2027-05-01' })
+    const dupId = v.store.duplicateEntry(lid)
+    const dupMeta = v.store.list().find((m) => m.id === dupId)!
+    expect(dupMeta.title).toBe('Bank (copy)')
+    expect(dupMeta.hasTotp).toBe(false)
+    expect(dupMeta.expiresAt).toBe('2027-05-01')
+    expect(dupMeta.historyAt).toBeUndefined()
+    expect(v.store.duplicateEntry(lid)).not.toBe(dupId)
+    expect(
+      v.store.list().filter((m) => m.kind === 'login' && m.title?.startsWith('Bank (copy')).length,
+    ).toBe(2)
+
+    // Export keeps history and clear removes it from live vault (secure_delete).
+    v.store.saveLogin({ id: lid, title: 'Bank', password: 'NEW_SECRET_VALUE_AAA' })
+    const exported = v.store.exportItems()
+    v.store.deleteHistory(lid)
+    expect(v.store.list().find((m) => m.id === lid)?.historyAt).toBeUndefined()
+    expect(readFileSync(v.path).includes('NEW_SECRET_VALUE_AAA')).toBe(false)
+
+    const imported = v.store.importItems(exported)
+    expect(imported.imported).toBeGreaterThanOrEqual(2)
+    const importedLogin = v.store
+      .list()
+      .find((m) => m.kind === 'login' && m.title === 'Bank' && m.id !== lid)!
+    expect(v.store.readHistoryValue(importedLogin.id, 'password', 0)).toBe('OLD_SECRET_VALUE_ZZZ')
+    expect(v.store.readHistoryValue(importedLogin.id, 'totp', 0)).toBe('JBSWY3DPEHPK3PXP')
+    closeVault(v.h)
+  })
+
+  it('tracks Env KEY rename, Removed KEYs, re-add, restore without touching expiry, and env duplicate (AC-62, AC-75, AC-77, AC-82)', () => {
+    const v = opened()
+    const pid = v.store.saveProject({ name: 'svc' })
+    const dev = v.store
+      .list()
+      .find((m) => m.kind === 'environment' && m.projectId === pid && m.name === 'dev')!
+    v.store.saveEnv({
+      id: dev.id,
+      projectId: pid,
+      name: 'dev',
+      rows: [{ key: 'TOKEN', value: 'tok-1', expiresAt: '2027-06-01' }],
+    })
+    v.store.saveEnv({
+      id: dev.id,
+      projectId: pid,
+      name: 'dev',
+      rows: [{ key: 'TOKEN', value: 'tok-2' }],
+    })
+    // Rename unrevealed KEY preserves unrevealed value, expiry, rotated, and history.
+    v.store.saveEnv({
+      id: dev.id,
+      projectId: pid,
+      name: 'dev',
+      rows: [{ key: 'API_TOKEN', renamedFrom: 'TOKEN' }],
+    })
+    expect(v.store.envRows(dev.id)).toEqual([{ key: 'API_TOKEN', value: 'tok-2' }])
+    expect(v.store.list().find((m) => m.id === dev.id)?.expires).toEqual({
+      API_TOKEN: '2027-06-01',
+    })
+    expect(v.store.readHistoryValue(dev.id, 'value', 0, 'API_TOKEN')).toBe('tok-1')
+
+    // Delete KEY row keeps last value under Removed KEYs; restore brings KEY back.
+    v.store.saveEnv({ id: dev.id, projectId: pid, name: 'dev', rows: [] })
+    const afterDel = v.store.list().find((m) => m.id === dev.id)!
+    expect(afterDel.keys).toEqual([])
+    expect(afterDel.historyAt).toHaveProperty('API_TOKEN')
+    expect(v.store.readHistoryValue(dev.id, 'value', 0, 'API_TOKEN')).toBe('tok-2')
+
+    v.store.restoreHistory(dev.id, 'value', 0, 'API_TOKEN')
+    expect(v.store.envRows(dev.id)).toEqual([{ key: 'API_TOKEN', value: 'tok-2' }])
+
+    // Duplicate env: copyValues false vs true.
+    v.store.saveEnv({
+      id: dev.id,
+      projectId: pid,
+      name: 'dev',
+      rows: [{ key: 'API_TOKEN', value: 'tok-2', expiresAt: '2027-06-01' }],
+    })
+    const emptyCopyId = v.store.duplicateEnv(dev.id, 'dev-empty', false)
+    expect(v.store.envRows(emptyCopyId)).toEqual([{ key: 'API_TOKEN', value: '' }])
+    expect(v.store.list().find((m) => m.id === emptyCopyId)?.expires).toBeUndefined()
+
+    const fullCopyId = v.store.duplicateEnv(dev.id, 'dev-full', true)
+    expect(v.store.envRows(fullCopyId)).toEqual([{ key: 'API_TOKEN', value: 'tok-2' }])
+    expect(v.store.list().find((m) => m.id === fullCopyId)?.expires).toEqual({
+      API_TOKEN: '2027-06-01',
+    })
+    expect(v.store.list().find((m) => m.id === fullCopyId)?.historyAt).toBeUndefined()
+    expect(code(() => v.store.duplicateEnv(dev.id, 'DEV-FULL', false))).toBe('NAME_TAKEN')
+    closeVault(v.h)
   })
 })
