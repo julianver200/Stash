@@ -157,9 +157,27 @@ const kindOf = (m: Meta): KindChip =>
 
 const recency = (m: Meta) => Date.parse(m.lastCopiedAt ?? m.updatedAt ?? '') || 0
 
-function compileKeyPattern(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*')
-  return new RegExp(`^${escaped}$`)
+type KeyMatcher = (lowerKey: string) => boolean
+
+function compileKeyPattern(pattern: string): KeyMatcher {
+  if (!pattern.includes('*')) return (k) => k === pattern
+  const norm = pattern.replace(/\*+/g, '*')
+  if (norm === '*') return () => true
+  const inner = norm.slice(1, -1)
+  if (norm.startsWith('*') && norm.endsWith('*') && !inner.includes('*')) {
+    return (k) => k.includes(inner)
+  }
+  if (norm.endsWith('*') && !norm.slice(0, -1).includes('*')) {
+    const prefix = norm.slice(0, -1)
+    return (k) => k.startsWith(prefix)
+  }
+  if (norm.startsWith('*') && !norm.slice(1).includes('*')) {
+    const suffix = norm.slice(1)
+    return (k) => k.endsWith(suffix)
+  }
+  const escaped = norm.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')
+  const re = new RegExp(`^${escaped}$`)
+  return (k) => re.test(k)
 }
 
 function matchesEntryIs(m: Meta, is: IsFilter[], today: string, limit: string): boolean {
@@ -224,27 +242,36 @@ export function search(
   const keysFirst = keyish(raw)
   const hasLoginOnlyIs = q.is.some((f) => f === 'weak' || f === 'reused' || f === 'totp')
   const isExpiryQuery = q.is.includes('expired') || q.is.includes('expiring')
-  const keyRegexes = q.key.map(compileKeyPattern)
+  const keyMatchers = q.key.map(compileKeyPattern)
   const { today, limit } = isExpiryQuery ? expiryWindow(now) : { today: '', limit: '' }
   // Keep only the best MAX_RESULTS while scanning: a broad query can match tens of thousands of
   // KEY rows, and building and sorting all of them breaks the 16 ms budget (AC-4).
   type Hit = { e: Entry; key?: string; s: number; isKey: boolean; r: number }
   const top: Hit[] = []
+  const tailRejects = (s: number, isKey: boolean, r: number): boolean => {
+    if (top.length < MAX_RESULTS) return false
+    const tail = top[MAX_RESULTS - 1]!
+    return ((keysFirst ? Number(tail.isKey) - (isKey ? 1 : 0) : 0) || s - tail.s || tail.r - r) >= 0
+  }
   const better = (a: Hit, b: Hit) =>
     (keysFirst ? Number(b.isKey) - Number(a.isKey) : 0) || a.s - b.s || b.r - a.r
-  const offer = (h: Hit) => {
-    if (top.length === MAX_RESULTS && better(h, top[top.length - 1]!) >= 0) return
+  const offer = (e: Entry, key: string | undefined, s: number, isKey: boolean, r: number) => {
+    if (tailRejects(s, isKey, r)) return
+    const h: Hit = key ? { e, key, s, isKey, r } : { e, s, isKey, r }
     let i = top.length
     while (i > 0 && better(h, top[i - 1]!) < 0) i--
     top.splice(i, 0, h)
     if (top.length > MAX_RESULTS) top.pop()
   }
+  const wordCount = q.words.length
+  const w0 = wordCount === 1 ? q.words[0]! : ''
   for (const e of index(items)) {
     // The entry itself.
     if (passesQualifiers(e, false, q, chips, today, limit, hasLoginOnlyIs)) {
       let total = 0
       let ok = true
-      for (const w of q.words) {
+      for (let i = 0; i < wordCount; i++) {
+        const w = q.words[i]!
         const s = Math.min(
           score(e.title, w, 0),
           score(e.username, w, 3),
@@ -257,28 +284,34 @@ export function search(
         }
         total += s
       }
-      if (ok) offer({ e, s: total, isKey: false, r: e.rec })
+      if (ok) offer(e, undefined, total, false, e.rec)
     }
     // Its KEY rows: run when words match, key: is present, or is:expired/expiring filters KEYs.
     if (
       e.keys.length &&
-      (q.words.length > 0 || keyRegexes.length > 0 || isExpiryQuery) &&
+      (wordCount > 0 || keyMatchers.length > 0 || isExpiryQuery) &&
       passesQualifiers(e, true, q, chips, today, limit, hasLoginOnlyIs)
     ) {
       if (isExpiryQuery && (e.meta.voidUntil || !e.meta.expires)) continue
-      const ctx = q.words.length
-        ? q.words.map((w) => Math.min(score(e.project, w, 1), score(e.env, w, 1)))
-        : []
+      if (wordCount === 0 && tailRejects(0, true, e.rec)) continue
+      const ctx0 = wordCount === 1 ? Math.min(score(e.project, w0, 1), score(e.env, w0, 1)) : 0
+      const ctx =
+        wordCount > 1
+          ? q.words.map((w) => Math.min(score(e.project, w, 1), score(e.env, w, 1)))
+          : null
       for (const k of e.keys) {
-        if (keyRegexes.length && !keyRegexes.some((re) => re.test(k.lower))) continue
+        if (keyMatchers.length && !keyMatchers.some((match) => match(k.lower))) continue
         if (isExpiryQuery) {
           const status = classifyExpiryDate(e.meta.expires?.[k.name], today, limit)
           if (q.is.some((f) => (f === 'expired' || f === 'expiring') && status !== f)) continue
         }
-        if (q.words.length && !keyRegexes.length && !isExpiryQuery) {
+        if (wordCount === 1 && !keyMatchers.length && !isExpiryQuery && !k.lower.includes(w0)) {
+          continue
+        }
+        if (wordCount > 1 && !keyMatchers.length && !isExpiryQuery) {
           let onKey = false
-          for (const w of q.words) {
-            if (k.lower.includes(w)) {
+          for (let i = 0; i < wordCount; i++) {
+            if (k.lower.includes(q.words[i]!)) {
               onKey = true
               break
             }
@@ -287,15 +320,24 @@ export function search(
         }
         let total = 0
         let ok = true
-        for (let i = 0; i < q.words.length; i++) {
-          const s = Math.min(score(k.lower, q.words[i]!, 0), ctx[i]!)
-          if (s === Infinity) {
-            ok = false
-            break
+        if (wordCount === 1) {
+          const s = Math.min(score(k.lower, w0, 0), ctx0)
+          if (s === Infinity) ok = false
+          else total = s
+        } else {
+          for (let i = 0; i < wordCount; i++) {
+            const s = Math.min(score(k.lower, q.words[i]!, 0), ctx![i]!)
+            if (s === Infinity) {
+              ok = false
+              break
+            }
+            total += s
           }
-          total += s
         }
-        if (ok) offer({ e, key: k.name, s: total, isKey: true, r: e.rec })
+        if (ok) {
+          offer(e, k.name, total, true, e.rec)
+          if (wordCount === 0 && tailRejects(0, true, e.rec)) break
+        }
       }
     }
   }
