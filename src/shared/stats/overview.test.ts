@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Meta } from '../ipc/meta'
-import { overviewStats, staleKeyCount } from './overview'
+import {
+  EXPIRING_DAYS,
+  envExpirySummary,
+  expiryStatus,
+  localDateString,
+  overviewStats,
+  staleKeyCount,
+} from './overview'
 
 const DAY = 86_400_000
 // Wednesday 2026-11-25 12:00 UTC; its week starts Monday 2026-11-23.
@@ -37,6 +44,10 @@ describe('overviewStats', () => {
       staleKeys: 0,
       staleEnvs: 0,
       damaged: 0,
+      weakPasswords: 0,
+      reusedPasswords: 0,
+      expired: 0,
+      expiring: 0,
     })
     expect(s.perProject).toEqual([])
     expect(s.activity).toHaveLength(12)
@@ -158,5 +169,81 @@ describe('overviewStats', () => {
     expect(s.perProject[0]).toMatchObject({ name: 'big', prodKeys: 3, otherKeys: 1 })
     expect(s.perProject.slice(1, 3).map((p) => p.name)).toEqual(['alpha', 'Beta'])
     expect(s.perProject.some((p) => p.name === 'empty')).toBe(false)
+  })
+})
+
+describe('expiry helpers and v1.1 health stats', () => {
+  it('formats localDateString using local calendar components', () => {
+    const dt = new Date(2026, 10, 25, 23, 55, 0, 0).getTime()
+    expect(localDateString(dt)).toBe('2026-11-25')
+  })
+
+  it('classifies expiryStatus on local calendar day boundaries (EXPIRING_DAYS = 14)', () => {
+    expect(EXPIRING_DAYS).toBe(14)
+    const now = new Date(2026, 10, 25, 0, 5, 0, 0).getTime() // 2026-11-25 00:05 local
+    expect(expiryStatus(undefined, now)).toBeNull()
+    expect(expiryStatus('not-a-date', now)).toBeNull()
+    expect(expiryStatus('2026-11-24', now)).toBe('expired')
+    expect(expiryStatus('2026-11-25', now)).toBe('expired') // start of that day in local time
+    expect(expiryStatus('2026-11-26', now)).toBe('expiring')
+    expect(expiryStatus('2026-12-09', now)).toBe('expiring') // exactly +14 days
+    expect(expiryStatus('2026-12-10', now)).toBeNull() // +15 days
+  })
+
+  it('summarizes environment KEY expiries and picks soonest dates', () => {
+    const p = project('acme')
+    const now = new Date(2026, 10, 25, 12, 0, 0, 0).getTime()
+    const e = env(p, 'prod', ['A', 'B', 'C', 'D', 'E'], {
+      expires: {
+        A: '2026-11-20',
+        B: '2026-11-10',
+        C: '2026-12-08',
+        D: '2026-11-29',
+        E: '2027-01-01',
+        ORPHAN: '2020-01-01',
+      },
+    })
+    expect(envExpirySummary(e, now)).toEqual({
+      expired: 2,
+      expiring: 2,
+      soonestExpired: '2026-11-10',
+      soonestExpiring: '2026-11-29',
+    })
+    expect(envExpirySummary(login({ expiresAt: '2026-11-20' }), now)).toEqual({
+      expired: 0,
+      expiring: 0,
+    })
+  })
+
+  it('counts weak, reused, expired, and expiring Logins + KEYs while skipping damaged and voidUntil', () => {
+    const p = project('acme')
+    const now = new Date(2026, 10, 25, 12, 0, 0, 0).getTime()
+    const items = [
+      p,
+      login({ weak: true, reused: true, expiresAt: '2026-11-25' }),
+      login({ weak: true, expiresAt: '2026-12-09' }),
+      login({ reused: true, expiresAt: '2026-12-10' }),
+      login({ weak: true, reused: true, expiresAt: '2026-11-01', damaged: true }),
+      login({
+        weak: true,
+        reused: true,
+        expiresAt: '2026-11-01',
+        voidUntil: '2026-11-25T12:01:00Z',
+      }),
+      env(p, 'prod', ['K1', 'K2', 'K3'], {
+        expires: { K1: '2026-11-01', K2: '2026-11-28', K3: '2026-12-05' },
+      }),
+      env(p, 'voided', ['K4'], {
+        expires: { K4: '2026-11-01' },
+        voidUntil: '2026-11-25T12:01:00Z',
+      }),
+    ]
+    const s = overviewStats(items, now)
+    expect(s.health).toMatchObject({
+      weakPasswords: 2,
+      reusedPasswords: 2,
+      expired: 2, // 1 login + 1 KEY
+      expiring: 3, // 1 login + 2 KEYs
+    })
   })
 })

@@ -1,14 +1,17 @@
 // The single channel map (rules.md IPC). A channel exists only if it has a row in
 // docs/technical/ipc.md and is covered by src/main/ipc/catalog.test.ts.
 import { z } from 'zod'
-import type { Meta } from './meta'
+import type { Meta, StrengthLevel } from './meta'
 import {
   Empty,
   RecoveryCode,
   Field,
   Group,
+  HistoryField,
   Id,
+  IsoDate,
   KeyName,
+  PassphraseSeparator,
   Password,
   PasteText,
   Theme,
@@ -53,7 +56,12 @@ export const CHANNELS = {
   ),
   'entry:list': def(Empty, ['UNLOCKED']),
   'entry:reveal': def(
-    z.strictObject({ id: Id, field: Field, key: KeyName.optional() }),
+    z.strictObject({
+      id: Id,
+      field: Field,
+      key: KeyName.optional(),
+      historyIndex: z.number().int().min(0).max(9).optional(),
+    }),
     ['UNLOCKED'],
     true,
   ),
@@ -68,6 +76,7 @@ export const CHANNELS = {
           index: z.number().int().min(0).max(4999),
         })
         .optional(),
+      historyIndex: z.number().int().min(0).max(9).optional(),
     }),
     ['UNLOCKED'],
     true,
@@ -84,6 +93,7 @@ export const CHANNELS = {
         .nullable()
         .optional(),
       notes: Value.optional(),
+      expiresAt: IsoDate.nullable().optional(),
     }),
     ['UNLOCKED'],
   ),
@@ -109,7 +119,43 @@ export const CHANNELS = {
       id: Id.optional(),
       projectId: Id,
       name: z.string().trim().min(1).max(64),
-      rows: z.array(z.strictObject({ key: KeyName, value: Value.optional() })).max(5000),
+      rows: z
+        .array(
+          z.strictObject({
+            key: KeyName,
+            value: Value.optional(),
+            expiresAt: IsoDate.nullable().optional(),
+            renamedFrom: KeyName.optional(),
+          }),
+        )
+        .max(5000),
+    }),
+    ['UNLOCKED'],
+  ),
+  'entry:duplicate': def(z.strictObject({ id: Id }), ['UNLOCKED']),
+  'env:duplicate': def(
+    z.strictObject({
+      id: Id,
+      name: z.string().trim().min(1).max(64),
+      copyValues: z.boolean(),
+    }),
+    ['UNLOCKED'],
+  ),
+  'entry:restore-history': def(
+    z.strictObject({
+      id: Id,
+      field: HistoryField,
+      key: KeyName.optional(),
+      index: z.number().int().min(0).max(9),
+    }),
+    ['UNLOCKED'],
+  ),
+  'entry:delete-history': def(
+    z.strictObject({
+      id: Id,
+      field: HistoryField.optional(),
+      key: KeyName.optional(),
+      index: z.number().int().min(0).max(9).optional(),
     }),
     ['UNLOCKED'],
   ),
@@ -127,26 +173,35 @@ export const CHANNELS = {
   ),
   'entry:totp': def(z.strictObject({ id: Id }), ['UNLOCKED'], true),
   'generator:generate': def(
-    z.strictObject({
-      length: z.number().int().min(8).max(128),
-      sets: z.strictObject({
-        upper: z.boolean(),
-        lower: z.boolean(),
-        digits: z.boolean(),
-        symbols: z.boolean(),
+    z.union([
+      z.strictObject({
+        length: z.number().int().min(8).max(128),
+        sets: z.strictObject({
+          upper: z.boolean(),
+          lower: z.boolean(),
+          digits: z.boolean(),
+          symbols: z.boolean(),
+        }),
+        format: z.enum(['chars', 'hex', 'base64']),
       }),
-      format: z.enum(['chars', 'hex', 'base64']),
-    }),
+      z.strictObject({
+        format: z.literal('passphrase'),
+        words: z.number().int().min(4).max(12),
+        separator: PassphraseSeparator,
+        capitalize: z.boolean(),
+      }),
+    ]),
     ['UNLOCKED'],
   ),
+  'password:strength': def(z.strictObject({ password: Value }), ['UNLOCKED']),
   'entry:delete': def(z.strictObject({ ids: z.array(Id).min(1).max(500) }), ['UNLOCKED']),
   'env:delete': def(z.strictObject({ id: Id }), ['UNLOCKED']),
   'project:delete': def(z.strictObject({ id: Id }), ['UNLOCKED']),
   'entry:undo-delete': def(z.strictObject({ ids: z.array(Id).min(1).max(500) }), ['UNLOCKED']),
   'app:editor-dirty': def(z.strictObject({ dirty: z.boolean() }), ['UNLOCKED']),
   'app:keep-unlocked': def(Empty, ['UNLOCKED']),
-  // Quit from Settings: with no native menu, the tray is not the only way out (GNOME may show none).
-  'app:quit': def(Empty, ['UNLOCKED']),
+  // Quit from Settings or upgrade failure card (AC-81): allowed in any state.
+  'app:quit': def(Empty, ANY),
   'hotkey:set': def(z.strictObject({ accelerator: z.string().min(1).max(64) }), ANY),
   'app:platform-notices': def(Empty, ANY),
   'vault:change-password': def(z.strictObject({ current: Password, next: Password }), ['UNLOCKED']),
@@ -155,10 +210,15 @@ export const CHANNELS = {
   ]),
   'vault:regenerate-recovery': def(z.strictObject({ password: Password }), ['UNLOCKED']),
   'backup:list': def(Empty, ['UNLOCKED', 'LOCKED']),
-  'backup:restore': def(z.strictObject({ index: z.number().int().min(1).max(7) }), [
-    'UNLOCKED',
-    'LOCKED',
-  ]),
+  'backup:restore': def(
+    z
+      .strictObject({
+        index: z.number().int().min(1).max(7).optional(),
+        preUpgrade: z.literal(true).optional(),
+      })
+      .refine((x) => (x.index !== undefined) !== (x.preUpgrade === true)),
+    ['UNLOCKED', 'LOCKED'],
+  ),
   'vault:set-aside-damaged': def(Empty, ['LOCKED']),
   'vault:export': def(z.strictObject({ exportPassword: Password }), ['UNLOCKED']),
   'vault:import': def(Empty, ['UNLOCKED']),
@@ -175,6 +235,7 @@ export const EVENTS = [
   'event:clipboard-cleared',
   'event:autolock-warning',
   'event:focus-search',
+  'event:vault-health-updated',
 ] as const
 export type EventName = (typeof EVENTS)[number]
 
@@ -203,13 +264,17 @@ export interface ChannelResults {
   'vault:lock': Record<string, never>
   'settings:get': Settings
   'settings:set': Record<string, never>
-  'entry:list': { items: Meta[] }
+  'entry:list': { items: Meta[]; passwordCheckPending: boolean }
   'entry:reveal': { value: string; hidesInSeconds: number }
   'entry:copy': { clearsInSeconds: number }
   'login:save': { id: string }
   'note:save': { id: string }
   'project:save': { id: string }
   'env:save': { id: string }
+  'entry:duplicate': { id: string }
+  'env:duplicate': { id: string }
+  'entry:restore-history': Record<string, never>
+  'entry:delete-history': Record<string, never>
   'env:paste-preview': {
     keys: string[]
     count: number
@@ -225,6 +290,7 @@ export interface ChannelResults {
   'env:move-key': Record<string, never>
   'entry:totp': { code: string; secondsLeft: number; period: number }
   'generator:generate': { value: string }
+  'password:strength': { level: StrengthLevel | null }
   'entry:delete': { undoSeconds: number }
   'env:delete': { undoSeconds: number }
   'project:delete': { undoSeconds: number }
@@ -236,7 +302,9 @@ export interface ChannelResults {
   'vault:change-password': Record<string, never>
   'vault:unlock-recovery': { groups: string[]; confirm: [number, number] }
   'vault:regenerate-recovery': { groups: string[]; confirm: [number, number] }
-  'backup:list': { backups: { index: number; createdAt: string; verified: boolean }[] }
+  'backup:list': {
+    backups: { index: number; createdAt: string; verified: boolean; preUpgrade?: boolean }[]
+  }
   'backup:restore': Record<string, never>
   'vault:set-aside-damaged': Record<string, never>
   'vault:export': Record<string, never>
@@ -253,4 +321,5 @@ export interface EventPayloads {
   'event:clipboard-cleared': Record<string, never>
   'event:autolock-warning': { secondsLeft: number; dirty: boolean }
   'event:focus-search': Record<string, never>
+  'event:vault-health-updated': Record<string, never>
 }

@@ -1,6 +1,6 @@
 // Table-driven over the channel map (docs/technical/ipc.md, Proof: ipc/catalog.test.ts).
 import { describe, expect, it } from 'vitest'
-import { ANY, CHANNELS, type ChannelName, type State } from '../../shared/ipc/channels'
+import { ANY, CHANNELS, EVENTS, type ChannelName, type State } from '../../shared/ipc/channels'
 import { createGateway } from './gateway'
 
 const URL = 'app://stash/index.html'
@@ -99,10 +99,170 @@ const VALID: Record<ChannelName, unknown> = {
   'vault:export': { exportPassword: 'x' },
   'vault:import': {},
   'vault:import-unlock': { importId: U, password: 'x' },
+  'password:strength': { password: 'pw' },
+  'entry:duplicate': { id: U },
+  'env:duplicate': { id: U, name: 'qa', copyValues: false },
+  'entry:restore-history': { id: U, field: 'password', index: 0 },
+  'entry:delete-history': { id: U },
 }
 
 it('every channel has a valid sample payload that passes its schema', () => {
   for (const n of names) expect(CHANNELS[n].input.safeParse(VALID[n]).success, n).toBe(true)
+})
+
+describe('v1.1 and v1.2 schema extensions', () => {
+  it('allows historyIndex 0..9 on entry:reveal and entry:copy and rejects out-of-range', () => {
+    expect(
+      CHANNELS['entry:reveal'].input.safeParse({ id: U, field: 'password', historyIndex: 0 })
+        .success,
+    ).toBe(true)
+    expect(
+      CHANNELS['entry:reveal'].input.safeParse({ id: U, field: 'totp', historyIndex: 9 }).success,
+    ).toBe(true)
+    expect(
+      CHANNELS['entry:reveal'].input.safeParse({ id: U, field: 'password', historyIndex: -1 })
+        .success,
+    ).toBe(false)
+    expect(
+      CHANNELS['entry:reveal'].input.safeParse({ id: U, field: 'password', historyIndex: 10 })
+        .success,
+    ).toBe(false)
+    expect(
+      CHANNELS['entry:copy'].input.safeParse({ id: U, field: 'value', key: 'K', historyIndex: 2 })
+        .success,
+    ).toBe(true)
+    expect(
+      CHANNELS['entry:copy'].input.safeParse({ id: U, field: 'value', key: 'K', historyIndex: 10 })
+        .success,
+    ).toBe(false)
+  })
+
+  it('validates ISO calendar dates on login:save and env:save (with renamedFrom)', () => {
+    expect(
+      CHANNELS['login:save'].input.safeParse({ title: 'GitHub', expiresAt: '2026-12-31' }).success,
+    ).toBe(true)
+    expect(
+      CHANNELS['login:save'].input.safeParse({ title: 'GitHub', expiresAt: null }).success,
+    ).toBe(true)
+    expect(
+      CHANNELS['login:save'].input.safeParse({ title: 'GitHub', expiresAt: '2026-02-30' }).success,
+    ).toBe(false)
+    expect(
+      CHANNELS['login:save'].input.safeParse({ title: 'GitHub', expiresAt: 'not-a-date' }).success,
+    ).toBe(false)
+    expect(
+      CHANNELS['env:save'].input.safeParse({
+        projectId: U,
+        name: 'prod',
+        rows: [{ key: 'NEW_KEY', renamedFrom: 'OLD_KEY', expiresAt: '2027-01-15' }],
+      }).success,
+    ).toBe(true)
+    expect(
+      CHANNELS['env:save'].input.safeParse({
+        projectId: U,
+        name: 'prod',
+        rows: [{ key: 'NEW_KEY', renamedFrom: '__proto__' }],
+      }).success,
+    ).toBe(false)
+  })
+
+  it('validates passphrase mode on generator:generate', () => {
+    expect(
+      CHANNELS['generator:generate'].input.safeParse({
+        format: 'passphrase',
+        words: 7,
+        separator: '-',
+        capitalize: false,
+      }).success,
+    ).toBe(true)
+    for (const sep of ['-', ' ', '.', '_']) {
+      expect(
+        CHANNELS['generator:generate'].input.safeParse({
+          format: 'passphrase',
+          words: 4,
+          separator: sep,
+          capitalize: true,
+        }).success,
+      ).toBe(true)
+    }
+    expect(
+      CHANNELS['generator:generate'].input.safeParse({
+        format: 'passphrase',
+        words: 3,
+        separator: '-',
+        capitalize: false,
+      }).success,
+    ).toBe(false)
+    expect(
+      CHANNELS['generator:generate'].input.safeParse({
+        format: 'passphrase',
+        words: 13,
+        separator: '-',
+        capitalize: false,
+      }).success,
+    ).toBe(false)
+    expect(
+      CHANNELS['generator:generate'].input.safeParse({
+        format: 'passphrase',
+        words: 7,
+        separator: '/',
+        capitalize: false,
+      }).success,
+    ).toBe(false)
+    expect(
+      CHANNELS['generator:generate'].input.safeParse({
+        format: 'passphrase',
+        words: 7,
+        separator: '-',
+        capitalize: false,
+        __extra: 1,
+      }).success,
+    ).toBe(false)
+  })
+
+  it('requires exactly one of index or preUpgrade on backup:restore', () => {
+    expect(CHANNELS['backup:restore'].input.safeParse({ index: 1 }).success).toBe(true)
+    expect(CHANNELS['backup:restore'].input.safeParse({ preUpgrade: true }).success).toBe(true)
+    expect(CHANNELS['backup:restore'].input.safeParse({}).success).toBe(false)
+    expect(CHANNELS['backup:restore'].input.safeParse({ index: 1, preUpgrade: true }).success).toBe(
+      false,
+    )
+    expect(CHANNELS['backup:restore'].input.safeParse({ preUpgrade: false }).success).toBe(false)
+    expect(CHANNELS['backup:restore'].input.safeParse({ index: 8 }).success).toBe(false)
+    expect(
+      CHANNELS['backup:restore'].input.safeParse({ preUpgrade: true, __extra: 1 }).success,
+    ).toBe(false)
+  })
+
+  it('allows app:quit in every state (AC-81) and includes event:vault-health-updated', () => {
+    expect(CHANNELS['app:quit'].states).toEqual(ANY)
+    expect(EVENTS).toContain('event:vault-health-updated')
+  })
+
+  it('validates history restore and delete fields and indices', () => {
+    expect(
+      CHANNELS['entry:restore-history'].input.safeParse({
+        id: U,
+        field: 'value',
+        key: 'API_KEY',
+        index: 9,
+      }).success,
+    ).toBe(true)
+    expect(
+      CHANNELS['entry:restore-history'].input.safeParse({ id: U, field: 'notes', index: 0 })
+        .success,
+    ).toBe(false)
+    expect(
+      CHANNELS['entry:restore-history'].input.safeParse({ id: U, field: 'password', index: 10 })
+        .success,
+    ).toBe(false)
+    expect(
+      CHANNELS['entry:delete-history'].input.safeParse({ id: U, field: 'totp', index: 0 }).success,
+    ).toBe(true)
+    expect(CHANNELS['entry:delete-history'].input.safeParse({ id: U, field: 'url' }).success).toBe(
+      false,
+    )
+  })
 })
 
 describe('rate-limited channels (AC-31)', () => {

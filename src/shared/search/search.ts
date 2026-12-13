@@ -1,7 +1,12 @@
-// Vault search, list views, filters, and sort (PRD AC-4, AC-5, AC-47, AC-49 to AC-51).
+// Vault search, list views, filters, and sort (PRD AC-4, AC-5, AC-47, AC-49 to AC-51, AC-69 to AC-72).
 // Pure and metadata-only: it never sees a value, password, URL, TOTP secret, or note body.
 import type { Meta } from '../ipc/meta'
-import { staleKeyCount } from '../stats/overview'
+import {
+  classifyExpiryDate,
+  envExpirySummaryAt,
+  expiryWindow,
+  staleKeyCount,
+} from '../stats/overview'
 
 export interface Row {
   /** Unique per row: the item id, or `${id}:${KEY}` for a KEY result. */
@@ -15,15 +20,42 @@ export interface Chips {
   kind?: KindChip[]
   env?: string[]
 }
+export type IsFilter = 'expired' | 'expiring' | 'weak' | 'reused' | 'totp'
 export interface Query {
   words: string[]
   kind: string[]
   env: string[]
   project: string[]
+  is: IsFilter[]
+  key: string[]
+  unknownIs: string[]
 }
 
+export interface QualifierDoc {
+  token: string
+  syntax: string
+  description: string
+}
+
+export const QUALIFIER_DOCS: readonly QualifierDoc[] = [
+  { token: 'is:expired', syntax: 'is:expired', description: 'Expired Logins and KEYs' },
+  {
+    token: 'is:expiring',
+    syntax: 'is:expiring',
+    description: 'Logins and KEYs expiring within 14 days',
+  },
+  { token: 'is:weak', syntax: 'is:weak', description: 'Logins with weak passwords' },
+  { token: 'is:reused', syntax: 'is:reused', description: 'Logins sharing a password' },
+  { token: 'is:totp', syntax: 'is:totp', description: 'Logins with 2FA enabled' },
+  { token: 'key:', syntax: 'key:<pattern>', description: 'Match KEY names (* wildcard)' },
+  { token: 'kind:', syntax: 'kind:<login|env|note|key>', description: 'Filter by entry kind' },
+  { token: 'type:', syntax: 'type:<login|env|note|key>', description: 'Another name for kind:' },
+  { token: 'env:', syntax: 'env:<name>', description: 'Filter by environment name' },
+  { token: 'project:', syntax: 'project:<name>', description: 'Filter by project name' },
+]
+
 export const MAX_RESULTS = 20
-const QUALIFIERS = new Set(['kind', 'env', 'project'])
+const IS_FILTERS = new Set<string>(['expired', 'expiring', 'weak', 'reused', 'totp'])
 const KIND_ALIASES: Record<string, KindChip> = {
   login: 'login',
   logins: 'login',
@@ -36,12 +68,22 @@ const KIND_ALIASES: Record<string, KindChip> = {
 }
 
 export function parseQuery(raw: string): Query {
-  const q: Query = { words: [], kind: [], env: [], project: [] }
+  const q: Query = { words: [], kind: [], env: [], project: [], is: [], key: [], unknownIs: [] }
   for (const token of raw.trim().split(/\s+/).filter(Boolean)) {
     const m = /^([a-z]+):(.+)$/i.exec(token)
     const name = m?.[1]?.toLowerCase()
-    if (m && name && QUALIFIERS.has(name)) {
-      ;(q[name as 'kind' | 'env' | 'project'] as string[]).push(m[2]!.toLowerCase())
+    const val = m?.[2]?.toLowerCase()
+    if (m && name && val) {
+      if (name === 'kind' || name === 'type') q.kind.push(val)
+      else if (name === 'env' || name === 'project' || name === 'key') q[name].push(val)
+      else if (name === 'is') {
+        if (IS_FILTERS.has(val)) q.is.push(val as IsFilter)
+        else {
+          const lower = token.toLowerCase()
+          q.words.push(lower)
+          q.unknownIs.push(lower)
+        }
+      } else q.words.push(token.toLowerCase())
     } else q.words.push(token.toLowerCase())
   }
   return q
@@ -62,6 +104,7 @@ interface Entry {
   project: string
   env: string
   keys: { name: string; lower: string }[]
+  rec: number
 }
 
 const cache = new WeakMap<readonly Meta[], Entry[]>()
@@ -90,6 +133,7 @@ function index(items: readonly Meta[]): Entry[] {
       project: project.toLowerCase(),
       env: meta.kind === 'environment' ? (meta.name ?? '').toLowerCase() : '',
       keys: (meta.keys ?? []).map((name) => ({ name, lower: name.toLowerCase() })),
+      rec: recency(meta),
     })
   }
   cache.set(items, e)
@@ -113,7 +157,45 @@ const kindOf = (m: Meta): KindChip =>
 
 const recency = (m: Meta) => Date.parse(m.lastCopiedAt ?? m.updatedAt ?? '') || 0
 
-function passesQualifiers(e: Entry, isKey: boolean, q: Query, chips: Chips): boolean {
+function compileKeyPattern(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*')
+  return new RegExp(`^${escaped}$`)
+}
+
+function matchesEntryIs(m: Meta, is: IsFilter[], today: string, limit: string): boolean {
+  if (!is.length) return true
+  let expSummary: ReturnType<typeof envExpirySummaryAt> | undefined
+  for (const f of is) {
+    if (f === 'weak') {
+      if (m.kind !== 'login' || !m.weak || m.voidUntil) return false
+    } else if (f === 'reused') {
+      if (m.kind !== 'login' || !m.reused || m.voidUntil) return false
+    } else if (f === 'totp') {
+      if (m.kind !== 'login' || !m.hasTotp) return false
+    } else {
+      if (m.voidUntil) return false
+      if (m.kind === 'login') {
+        if (classifyExpiryDate(m.expiresAt, today, limit) !== f) return false
+      } else if (m.kind === 'environment') {
+        expSummary ??= envExpirySummaryAt(m, today, limit)
+        if ((f === 'expired' ? expSummary.expired : expSummary.expiring) === 0) return false
+      } else {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function passesQualifiers(
+  e: Entry,
+  isKey: boolean,
+  q: Query,
+  chips: Chips,
+  today: string,
+  limit: string,
+  hasLoginOnlyIs: boolean,
+): boolean {
   const kind: KindChip = isKey ? 'key' : kindOf(e.meta)
   if (q.kind.length && !q.kind.some((k) => (KIND_ALIASES[k] ?? k) === kind)) return false
   if (chips.kind?.length && !chips.kind.includes(kind)) return false
@@ -127,12 +209,23 @@ function passesQualifiers(e: Entry, isKey: boolean, q: Query, chips: Chips): boo
   if (q.project.length && !q.project.some((v) => e.project !== '' && e.project.startsWith(v))) {
     return false
   }
-  return true
+  if (isKey) return !hasLoginOnlyIs
+  if (q.key.length) return false
+  return matchesEntryIs(e.meta, q.is, today, limit)
 }
 
-export function search(items: readonly Meta[], raw: string, chips: Chips = {}): Row[] {
+export function search(
+  items: readonly Meta[],
+  raw: string,
+  chips: Chips = {},
+  now = Date.now(),
+): Row[] {
   const q = parseQuery(raw)
   const keysFirst = keyish(raw)
+  const hasLoginOnlyIs = q.is.some((f) => f === 'weak' || f === 'reused' || f === 'totp')
+  const isExpiryQuery = q.is.includes('expired') || q.is.includes('expiring')
+  const keyRegexes = q.key.map(compileKeyPattern)
+  const { today, limit } = isExpiryQuery ? expiryWindow(now) : { today: '', limit: '' }
   // Keep only the best MAX_RESULTS while scanning: a broad query can match tens of thousands of
   // KEY rows, and building and sorting all of them breaks the 16 ms budget (AC-4).
   type Hit = { e: Entry; key?: string; s: number; isKey: boolean; r: number }
@@ -148,7 +241,7 @@ export function search(items: readonly Meta[], raw: string, chips: Chips = {}): 
   }
   for (const e of index(items)) {
     // The entry itself.
-    if (passesQualifiers(e, false, q, chips)) {
+    if (passesQualifiers(e, false, q, chips, today, limit, hasLoginOnlyIs)) {
       let total = 0
       let ok = true
       for (const w of q.words) {
@@ -164,22 +257,34 @@ export function search(items: readonly Meta[], raw: string, chips: Chips = {}): 
         }
         total += s
       }
-      if (ok) offer({ e, s: total, isKey: false, r: recency(e.meta) })
+      if (ok) offer({ e, s: total, isKey: false, r: e.rec })
     }
-    // Its KEY rows: each needs at least one word on the KEY name itself.
-    if (e.keys.length && q.words.length && passesQualifiers(e, true, q, chips)) {
-      // Each word's best score on the project or environment, shared by every KEY of the entry.
-      const rec = recency(e.meta)
-      const ctx = q.words.map((w) => Math.min(score(e.project, w, 1), score(e.env, w, 1)))
+    // Its KEY rows: run when words match, key: is present, or is:expired/expiring filters KEYs.
+    if (
+      e.keys.length &&
+      (q.words.length > 0 || keyRegexes.length > 0 || isExpiryQuery) &&
+      passesQualifiers(e, true, q, chips, today, limit, hasLoginOnlyIs)
+    ) {
+      if (isExpiryQuery && (e.meta.voidUntil || !e.meta.expires)) continue
+      const ctx = q.words.length
+        ? q.words.map((w) => Math.min(score(e.project, w, 1), score(e.env, w, 1)))
+        : []
       for (const k of e.keys) {
-        let onKey = false
-        for (const w of q.words) {
-          if (k.lower.includes(w)) {
-            onKey = true
-            break
-          }
+        if (keyRegexes.length && !keyRegexes.some((re) => re.test(k.lower))) continue
+        if (isExpiryQuery) {
+          const status = classifyExpiryDate(e.meta.expires?.[k.name], today, limit)
+          if (q.is.some((f) => (f === 'expired' || f === 'expiring') && status !== f)) continue
         }
-        if (!onKey) continue
+        if (q.words.length && !keyRegexes.length && !isExpiryQuery) {
+          let onKey = false
+          for (const w of q.words) {
+            if (k.lower.includes(w)) {
+              onKey = true
+              break
+            }
+          }
+          if (!onKey) continue
+        }
         let total = 0
         let ok = true
         for (let i = 0; i < q.words.length; i++) {
@@ -190,7 +295,7 @@ export function search(items: readonly Meta[], raw: string, chips: Chips = {}): 
           }
           total += s
         }
-        if (ok) offer({ e, key: k.name, s: total, isKey: true, r: rec })
+        if (ok) offer({ e, key: k.name, s: total, isKey: true, r: e.rec })
       }
     }
   }
@@ -242,10 +347,14 @@ export interface Filters {
   hasTotp?: boolean
   copied7d?: boolean
   rotated90d?: boolean
-  /** Opened from the Overview's health rows (AC-52); shown as removable chips, not in the Filter menu. */
+  /** Opened from the Overview's health rows (AC-52, AC-59, AC-66); shown as removable chips, not in the Filter menu. */
   noTotp?: boolean
   stale90d?: boolean
   damaged?: boolean
+  weak?: boolean
+  reused?: boolean
+  expired?: boolean
+  expiring?: boolean
 }
 
 const DAY = 86_400_000
@@ -257,6 +366,8 @@ export function applyFilters(
   f: Filters,
   now = Date.now(),
 ): Row[] {
+  const checkExpiry = Boolean(f.expired || f.expiring)
+  const { today, limit } = checkExpiry ? expiryWindow(now) : { today: '', limit: '' }
   return rows.filter(({ meta: m }) => {
     if (
       f.env?.length &&
@@ -281,6 +392,29 @@ export function applyFilters(
     if (f.noTotp && !(m.kind === 'login' && !m.hasTotp && !m.damaged && !m.voidUntil)) return false
     if (f.stale90d && (m.voidUntil || staleKeyCount(m, now) === 0)) return false
     if (f.damaged && !m.damaged) return false
+    if (f.weak && !(m.kind === 'login' && m.weak && !m.damaged && !m.voidUntil)) return false
+    if (f.reused && !(m.kind === 'login' && m.reused && !m.damaged && !m.voidUntil)) return false
+    if (checkExpiry) {
+      if (m.voidUntil || m.damaged) return false
+      if (f.expired) {
+        const ok =
+          m.kind === 'login'
+            ? classifyExpiryDate(m.expiresAt, today, limit) === 'expired'
+            : m.kind === 'environment'
+              ? envExpirySummaryAt(m, today, limit).expired > 0
+              : false
+        if (!ok) return false
+      }
+      if (f.expiring) {
+        const ok =
+          m.kind === 'login'
+            ? classifyExpiryDate(m.expiresAt, today, limit) === 'expiring'
+            : m.kind === 'environment'
+              ? envExpirySummaryAt(m, today, limit).expiring > 0
+              : false
+        if (!ok) return false
+      }
+    }
     return true
   })
 }

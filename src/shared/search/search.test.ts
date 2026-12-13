@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { Meta } from '../ipc/meta'
-import { applyFilters, keyish, listView, parseQuery, search, sortRows, type Row } from './search'
+import {
+  QUALIFIER_DOCS,
+  applyFilters,
+  keyish,
+  listView,
+  parseQuery,
+  search,
+  sortRows,
+  type Row,
+} from './search'
 
 const t = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 let n = 0
@@ -64,10 +73,24 @@ describe('parseQuery (AC-49)', () => {
       kind: ['key'],
       env: ['prod'],
       project: ['acme-api'],
+      is: [],
+      key: [],
+      unknownIs: [],
     })
   })
   it('an unknown qualifier is searched as plain text', () => {
     expect(parseQuery('foo:bar baz').words).toEqual(['foo:bar', 'baz'])
+  })
+  it('normalizes type: into kind, parses is: and key:, and records unknown is: as plain text and unknownIs', () => {
+    expect(parseQuery('TYPE:Login is:Weak IS:reused key:*_SECRET* is:Bogus')).toEqual({
+      words: ['is:bogus'],
+      kind: ['login'],
+      env: [],
+      project: [],
+      is: ['weak', 'reused'],
+      key: ['*_secret*'],
+      unknownIs: ['is:bogus'],
+    })
   })
 })
 
@@ -229,5 +252,207 @@ describe('list views, filters, sort (AC-47, AC-50, AC-51)', () => {
     }))
     const rows = [...never, { ...gh }].map((meta) => ({ rid: meta.id, meta }))
     expect(sortRows(rows, ALL, 'lastCopied')[0]!.meta.id).toBe(gh.id)
+  })
+})
+
+describe('v1.1 and v1.2 search qualifiers and filters (AC-69 to AC-72)', () => {
+  const now = new Date(2026, 10, 25, 12, 0, 0, 0).getTime()
+  const p = { id: id(), kind: 'project' as const, name: 'ops', pinned: false }
+  const lWeakExpired: Meta = {
+    id: id(),
+    kind: 'login',
+    title: 'Legacy Panel',
+    username: 'admin',
+    url: '',
+    hasTotp: false,
+    weak: true,
+    reused: false,
+    expiresAt: '2026-11-25',
+    createdAt: t(500),
+    updatedAt: t(10),
+  }
+  const lWeakReusedTotp: Meta = {
+    id: id(),
+    kind: 'login',
+    title: 'Shared Portal',
+    username: 'user',
+    url: '',
+    hasTotp: true,
+    weak: true,
+    reused: true,
+    expiresAt: '2026-12-09',
+    createdAt: t(500),
+    updatedAt: t(5),
+  }
+  const lReusedOnly: Meta = {
+    id: id(),
+    kind: 'login',
+    title: 'Backup Portal',
+    username: 'user2',
+    url: '',
+    hasTotp: false,
+    weak: false,
+    reused: true,
+    expiresAt: '2026-12-10',
+    createdAt: t(500),
+    updatedAt: t(15),
+  }
+  const lVoided: Meta = {
+    id: id(),
+    kind: 'login',
+    title: 'Voided Login',
+    weak: true,
+    reused: true,
+    expiresAt: '2026-11-01',
+    voidUntil: '2026-11-25T12:01:00Z',
+    updatedAt: t(1),
+  }
+  const eOpsProd: Meta = {
+    id: id(),
+    kind: 'environment',
+    projectId: p.id,
+    name: 'prod',
+    keys: ['EXPIRED_TOKEN', 'EXPIRING_TOKEN', 'FRESH_TOKEN'],
+    rotated: {},
+    expires: {
+      EXPIRED_TOKEN: '2026-11-24',
+      EXPIRING_TOKEN: '2026-12-01',
+      FRESH_TOKEN: '2027-06-01',
+    },
+    updatedAt: t(3),
+  }
+  const eOpsDev: Meta = {
+    id: id(),
+    kind: 'environment',
+    projectId: p.id,
+    name: 'dev',
+    keys: ['DB_PASSWORD', 'db.url'],
+    rotated: {},
+    updatedAt: t(8),
+  }
+  const items = [p, lWeakExpired, lWeakReusedTotp, lReusedOnly, lVoided, eOpsProd, eOpsDev, runbook]
+
+  it('filters Logins by is:weak, is:reused, is:totp, combining repeated is: with AND', () => {
+    expect(
+      search(items, 'is:weak', {}, now)
+        .map((r) => r.rid)
+        .sort(),
+    ).toEqual([lWeakExpired.id, lWeakReusedTotp.id].sort())
+    expect(
+      search(items, 'is:reused', {}, now)
+        .map((r) => r.rid)
+        .sort(),
+    ).toEqual([lWeakReusedTotp.id, lReusedOnly.id].sort())
+    expect(search(items, 'is:totp', {}, now).map((r) => r.rid)).toEqual([lWeakReusedTotp.id])
+    expect(search(items, 'is:weak is:reused', {}, now).map((r) => r.rid)).toEqual([
+      lWeakReusedTotp.id,
+    ])
+    expect(search(items, 'is:weak is:totp', {}, now).map((r) => r.rid)).toEqual([
+      lWeakReusedTotp.id,
+    ])
+    expect(search(items, 'is:weak is:reused is:expired', {}, now)).toEqual([])
+  })
+
+  it('surfaces matching Logins, envs, and per-KEY rows for is:expired and is:expiring with no words', () => {
+    expect(
+      search(items, 'is:expired', {}, now)
+        .map((r) => r.rid)
+        .sort(),
+    ).toEqual([lWeakExpired.id, eOpsProd.id, `${eOpsProd.id}:EXPIRED_TOKEN`].sort())
+    expect(
+      search(items, 'is:expiring', {}, now)
+        .map((r) => r.rid)
+        .sort(),
+    ).toEqual([lWeakReusedTotp.id, eOpsProd.id, `${eOpsProd.id}:EXPIRING_TOKEN`].sort())
+    expect(search(items, 'is:expired is:expiring', {}, now).map((r) => r.rid)).toEqual([
+      eOpsProd.id,
+    ])
+  })
+
+  it('matches key:<pattern> case-insensitively with * wildcard or exact match without *', () => {
+    expect(
+      search(items, 'key:*_TOKEN', {}, now)
+        .map((r) => r.key)
+        .sort(),
+    ).toEqual(['EXPIRING_TOKEN', 'EXPIRED_TOKEN', 'FRESH_TOKEN'].sort())
+    expect(search(items, 'key:expired_token', {}, now).map((r) => r.key)).toEqual(['EXPIRED_TOKEN'])
+    expect(search(items, 'key:TOKEN', {}, now)).toEqual([]) // no * -> exact match only
+    expect(search(items, 'key:db.url', {}, now).map((r) => r.key)).toEqual(['db.url'])
+    expect(search(items, 'key:*_TOKEN is:expired', {}, now).map((r) => r.rid)).toEqual([
+      `${eOpsProd.id}:EXPIRED_TOKEN`,
+    ])
+    expect(
+      search(items, 'key:db* key:expired*', {}, now)
+        .map((r) => r.key)
+        .sort(),
+    ).toEqual(['DB_PASSWORD', 'db.url', 'EXPIRED_TOKEN'].sort())
+    expect(
+      search(items, 'key:*_TOKEN prod', {}, now)
+        .map((r) => r.rid)
+        .sort(),
+    ).toEqual(
+      [
+        `${eOpsProd.id}:EXPIRED_TOKEN`,
+        `${eOpsProd.id}:EXPIRING_TOKEN`,
+        `${eOpsProd.id}:FRESH_TOKEN`,
+      ].sort(),
+    )
+  })
+
+  it('supports type: as alias for kind: and searches unknown is: as plain text', () => {
+    expect(search(items, 'type:note', {}, now).map((r) => r.rid)).toEqual([runbook.id])
+    expect(search(items, 'type:login is:totp', {}, now).map((r) => r.rid)).toEqual([
+      lWeakReusedTotp.id,
+    ])
+    const oddLogin: Meta = { id: id(), kind: 'login', title: 'is:bogus check', updatedAt: t(1) }
+    expect(search([...items, oddLogin], 'is:bogus', {}, now).map((r) => r.rid)).toEqual([
+      oddLogin.id,
+    ])
+  })
+
+  it('applies weak, reused, expired, and expiring list filters', () => {
+    const rows = listView(items, { view: 'all' })
+    expect(
+      applyFilters(rows, items, { weak: true }, now)
+        .map((r) => r.meta.id)
+        .sort(),
+    ).toEqual([lWeakExpired.id, lWeakReusedTotp.id].sort())
+    expect(
+      applyFilters(rows, items, { reused: true }, now)
+        .map((r) => r.meta.id)
+        .sort(),
+    ).toEqual([lWeakReusedTotp.id, lReusedOnly.id].sort())
+    expect(
+      applyFilters(rows, items, { expired: true }, now)
+        .map((r) => r.meta.id)
+        .sort(),
+    ).toEqual([lWeakExpired.id, eOpsProd.id].sort())
+    expect(
+      applyFilters(rows, items, { expiring: true }, now)
+        .map((r) => r.meta.id)
+        .sort(),
+    ).toEqual([lWeakReusedTotp.id, eOpsProd.id].sort())
+  })
+
+  it('exports QUALIFIER_DOCS with all supported qualifiers', () => {
+    expect(QUALIFIER_DOCS.map((d) => d.token)).toEqual(
+      expect.arrayContaining([
+        'is:expired',
+        'is:expiring',
+        'is:weak',
+        'is:reused',
+        'is:totp',
+        'key:',
+        'kind:',
+        'type:',
+        'env:',
+        'project:',
+      ]),
+    )
+    for (const d of QUALIFIER_DOCS) {
+      expect(d.token.length).toBeGreaterThan(0)
+      expect(d.syntax.length).toBeGreaterThan(0)
+      expect(d.description.length).toBeGreaterThan(0)
+    }
   })
 })
