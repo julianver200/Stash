@@ -535,8 +535,10 @@ function History({ m }: { m: Meta }) {
                 ),
               )}
               {removedKeyHistory.length ? (
-                <div className="hist-sec">
-                  <h3 className="hist-subhead">Removed KEYs</h3>
+                <section className="hist-sec" aria-labelledby="removed-keys-heading">
+                  <h3 id="removed-keys-heading" className="hist-subhead">
+                    Removed KEYs
+                  </h3>
                   {removedKeyHistory.map(([k, list]) =>
                     renderGroup(
                       k,
@@ -551,7 +553,7 @@ function History({ m }: { m: Meta }) {
                       true,
                     ),
                   )}
-                </div>
+                </section>
               ) : null}
             </>
           )}

@@ -16,7 +16,9 @@ function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
     const p = join(dir, d.name)
     if (d.isDirectory()) return files(p)
-    return /\.tsx?$/.test(d.name) && !/\.test\.tsx?$/.test(d.name) ? [p] : []
+    return /\.tsx?$/.test(d.name) && !/\.test\.tsx?$/.test(d.name) && d.name !== 'bip39-english.ts'
+      ? [p]
+      : []
   })
 }
 

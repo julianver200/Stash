@@ -437,7 +437,7 @@ export function AppHeader({
             id="search-suggestions"
             role="listbox"
             aria-label="Qualifier suggestions"
-            className="absolute top-full right-0 left-0 z-50 mt-1 flex flex-col gap-0.5 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
+            className="absolute top-full -right-px -left-px z-50 mt-1 flex flex-col gap-0.5 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
           >
             {suggestions.map((sug, idx) => (
               <button
