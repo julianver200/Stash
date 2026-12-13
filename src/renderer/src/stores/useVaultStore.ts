@@ -1,9 +1,21 @@
 // The unlocked vault in the renderer: metadata only (ARCHITECTURE.md section 5). A revealed
 // value lives here only until its countdown ends; nothing persists, and lock reloads the page.
 import { create } from 'zustand'
+import type { ChannelInput } from '../../../shared/ipc/channels'
+import type { Reply } from '../../../shared/ipc/errors'
 import type { Meta } from '../../../shared/ipc/meta'
 import type { Chips, Filters, SortKey, View } from '../../../shared/search/search'
 import { announce, api, callIf } from '../lib/api'
+import {
+  buildSearchQuery,
+  chipKey,
+  chipsToStoreChips,
+  extractCompletedChips,
+  parseQualifierToken,
+  popLastSearchChip,
+  syncChipsToSearchChips,
+  type SearchChip,
+} from '../lib/format'
 
 export type Mode = 'list' | 'detail' | 'edit' | 'settings'
 export type EditTarget =
@@ -25,9 +37,12 @@ export interface VaultState {
   items: Meta[]
   /** True once the first entry list has arrived, so views never show an empty state while loading. */
   loaded: boolean
+  passwordCheckPending: boolean
   view: View
   projectId: string | null
   q: string
+  searchText: string
+  searchChips: SearchChip[]
   chips: Chips
   filters: Filters
   sort: SortKey | null
@@ -53,8 +68,15 @@ export interface VaultState {
   remove: (id: string, kind: 'entry' | 'env' | 'project', what: string) => Promise<string | null>
   undo: (id: string, what: string) => Promise<void>
   load: () => Promise<void>
+  clear: () => void
   setView: (view: View, projectId?: string | null) => void
   setQuery: (q: string) => void
+  setSearchInput: (text: string, cursorPos?: number) => number
+  setSearchState: (searchChips: SearchChip[], searchText: string) => void
+  addSearchChip: (token: string) => void
+  removeSearchChip: (raw: string) => void
+  popSearchChip: () => number | null
+  clearSearch: () => void
   setSel: (rid: string | null) => void
   open: (rid: string) => void
   back: () => void
@@ -76,6 +98,14 @@ export interface VaultState {
   ) => Promise<boolean>
   tick: () => void
   copyEnv: (id: string, label: string, tag: string, confirmed?: boolean) => Promise<void>
+  duplicateEntry: (id: string) => Promise<Reply<{ id: string }>>
+  duplicateEnv: (id: string, name: string, copyValues: boolean) => Promise<Reply<{ id: string }>>
+  restoreHistory: (
+    input: ChannelInput<'entry:restore-history'>,
+  ) => Promise<Reply<Record<string, never>>>
+  deleteHistory: (
+    input: ChannelInput<'entry:delete-history'>,
+  ) => Promise<Reply<Record<string, never>>>
 }
 
 export const revealKey = (id: string, field: string, key?: string) => `${id}:${field}:${key ?? ''}`
@@ -83,9 +113,12 @@ export const revealKey = (id: string, field: string, key?: string) => `${id}:${f
 export const useVaultStore = create<VaultState>((set, get) => ({
   items: [],
   loaded: false,
+  passwordCheckPending: false,
   view: 'overview',
   projectId: null,
   q: '',
+  searchText: '',
+  searchChips: [],
   chips: {},
   filters: {},
   sort: null,
@@ -105,11 +138,133 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
   load: async () => {
     const r = await api.entryList({})
-    set(r.ok ? { items: r.data.items, loaded: true } : { loaded: true })
+    set(
+      r.ok
+        ? {
+            items: r.data.items,
+            passwordCheckPending: r.data.passwordCheckPending,
+            loaded: true,
+          }
+        : { loaded: true },
+    )
   },
+  clear: () =>
+    set({
+      items: [],
+      loaded: false,
+      passwordCheckPending: false,
+      view: 'overview',
+      projectId: null,
+      q: '',
+      searchText: '',
+      searchChips: [],
+      chips: {},
+      filters: {},
+      sort: null,
+      sel: null,
+      mode: 'list',
+      edit: null,
+      returnTo: 'list',
+      dirty: false,
+      revealed: {},
+      copied: null,
+      clipLeft: 0,
+      prodConfirm: null,
+      discardAsk: null,
+      helpOpen: false,
+      projectFirst: false,
+    }),
   setView: (view, projectId = null) =>
-    set({ view, projectId, q: '', sel: null, mode: 'list', revealed: {}, filters: {}, sort: null }),
-  setQuery: (q) => set({ q, sel: null, revealed: {} }),
+    set({
+      view,
+      projectId,
+      q: '',
+      searchText: '',
+      searchChips: [],
+      chips: {},
+      sel: null,
+      mode: 'list',
+      revealed: {},
+      filters: {},
+      sort: null,
+    }),
+  setQuery: (q) => {
+    if (q === '') {
+      set({ q: '', searchText: '', searchChips: [], chips: {}, sel: null, revealed: {} })
+      return
+    }
+    const searchChips = get().searchChips
+    set({
+      searchText: q,
+      q: buildSearchQuery(searchChips, q),
+      sel: null,
+      revealed: {},
+    })
+  },
+  setSearchInput: (text, cursorPos = text.length) => {
+    const cur = get().searchChips
+    const res = extractCompletedChips(text, cursorPos, cur)
+    const searchChips = res.chips.length ? [...cur, ...res.chips] : cur
+    const chips = res.chips.length ? chipsToStoreChips(searchChips) : get().chips
+    set({
+      searchChips,
+      chips,
+      searchText: res.text,
+      q: buildSearchQuery(searchChips, res.text),
+      sel: null,
+      revealed: {},
+    })
+    return res.cursor
+  },
+  setSearchState: (searchChips, searchText) => {
+    set({
+      searchChips,
+      searchText,
+      chips: chipsToStoreChips(searchChips),
+      q: buildSearchQuery(searchChips, searchText),
+      sel: null,
+      revealed: {},
+    })
+  },
+  addSearchChip: (token) => {
+    const parsed = parseQualifierToken(token)
+    if (!parsed) return
+    const cur = get().searchChips
+    if (cur.some((c) => chipKey(c) === chipKey(parsed))) return
+    const searchChips = [...cur, parsed]
+    set({
+      searchChips,
+      chips: chipsToStoreChips(searchChips),
+      q: buildSearchQuery(searchChips, get().searchText),
+      sel: null,
+      revealed: {},
+    })
+  },
+  removeSearchChip: (raw) => {
+    const searchChips = get().searchChips.filter((c) => c.raw !== raw)
+    set({
+      searchChips,
+      chips: chipsToStoreChips(searchChips),
+      q: buildSearchQuery(searchChips, get().searchText),
+      sel: null,
+      revealed: {},
+    })
+  },
+  popSearchChip: () => {
+    const res = popLastSearchChip(get().searchChips, get().searchText)
+    if (!res) return null
+    set({
+      searchChips: res.chips,
+      searchText: res.text,
+      chips: chipsToStoreChips(res.chips),
+      q: buildSearchQuery(res.chips, res.text),
+      sel: null,
+      revealed: {},
+    })
+    return res.cursor
+  },
+  clearSearch: () =>
+    set({ q: '', searchText: '', searchChips: [], chips: {}, sel: null, revealed: {} }),
   setSel: (sel) => set((s) => (s.sel === sel ? s : { sel, revealed: {} })),
   open: (rid) => set({ sel: rid, mode: 'detail', revealed: {} }),
   back: () => set({ mode: 'list', revealed: {} }),
@@ -145,7 +300,15 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     if (get().dirty !== dirty) callIf('appEditorDirty', { dirty })
     set({ dirty })
   },
-  setChips: (chips) => set({ chips, sel: null }),
+  setChips: (chips) => {
+    const searchChips = syncChipsToSearchChips(chips, get().searchChips)
+    set({
+      chips,
+      searchChips,
+      q: buildSearchQuery(searchChips, get().searchText),
+      sel: null,
+    })
+  },
   setFilters: (filters) => set({ filters, sel: null }),
   setSort: (sort) => set({ sort }),
 
@@ -235,6 +398,42 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     if (!r.ok) return
     await get().load()
     announce(`${what} restored.`)
+  },
+  duplicateEntry: async (id) => {
+    const r = await api.entryDuplicate({ id })
+    if (!r.ok) return r
+    await get().load()
+    const item = get().items.find((m) => m.id === r.data.id)
+    set({ sel: r.data.id, revealed: {} })
+    if (item && (item.kind === 'login' || item.kind === 'note')) {
+      get().startEdit({
+        kind: item.kind,
+        id: r.data.id,
+        ...(item.projectId ? { projectId: item.projectId } : {}),
+      })
+    }
+    return r
+  },
+  duplicateEnv: async (id, name, copyValues) => {
+    const r = await api.envDuplicate({ id, name, copyValues })
+    if (!r.ok) return r
+    await get().load()
+    set({ sel: r.data.id, revealed: {} })
+    return r
+  },
+  restoreHistory: async (input) => {
+    const r = await api.entryRestoreHistory(input)
+    if (!r.ok) return r
+    await get().load()
+    set({ revealed: {} })
+    return r
+  },
+  deleteHistory: async (input) => {
+    const r = await api.entryDeleteHistory(input)
+    if (!r.ok) return r
+    await get().load()
+    set({ revealed: {} })
+    return r
   },
   tick: () =>
     set((s) => {

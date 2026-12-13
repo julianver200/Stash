@@ -27,9 +27,15 @@ export function Shell() {
     void s.load()
     const t = window.setInterval(() => useVaultStore.getState().tick(), 1000)
     const off = window.stashApi.onClipboardCleared(() => useVaultStore.setState({ clipLeft: 0 }))
+    const offHealth = window.stashApi.onVaultHealthUpdated(
+      () => void useVaultStore.getState().load(),
+    )
+    const offLocked = window.stashApi.onLocked(() => useVaultStore.getState().clear())
     return () => {
       window.clearInterval(t)
       off()
+      offHealth()
+      offLocked()
     }
   }, [])
 

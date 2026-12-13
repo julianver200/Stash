@@ -1,11 +1,12 @@
 // One thermal-label row (DESIGN.md entry-row, row-placeholder, row-action). Everything inside
 // the option is aria-hidden or plain text: the keyboard acts through Enter, Space, and Right.
-import { Check, CornerDownLeft } from 'lucide-react'
+import { Calendar, Check, CircleAlert, CornerDownLeft, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
+import { cn } from '@/lib/utils'
 import type { Meta } from '../../../shared/ipc/meta'
 import type { Row } from '../../../shared/search/search'
-import { rel, unit } from '../lib/format'
+import { envExpiryLabel, expiryLabel, rel, unit, type ExpiryBadge } from '../lib/format'
 import { useLinger } from '../lib/useLinger'
 import { revealKey, useVaultStore } from '../stores/useVaultStore'
 import { EnvTag } from './EnvTag'
@@ -55,6 +56,25 @@ function voidLeft(m: Meta): number {
   return m.voidUntil ? Math.max(0, Math.ceil((Date.parse(m.voidUntil) - Date.now()) / 1000)) : 0
 }
 
+function ExpiryChip({ badge }: { badge: ExpiryBadge }) {
+  const Icon =
+    badge.tone === 'danger' ? CircleAlert : badge.tone === 'warn' ? TriangleAlert : Calendar
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-sm border px-1.5 py-0.5 text-meta leading-none whitespace-nowrap',
+        badge.tone === 'danger' && 'border-destructive bg-(--color-danger-fill) text-destructive',
+        badge.tone === 'warn' &&
+          'border-(--color-warning) bg-(--color-warning-fill) text-foreground [&_svg]:text-(--color-warning)',
+        badge.tone === 'muted' && 'border-input bg-background text-muted-foreground',
+      )}
+    >
+      <Icon className="size-3 shrink-0" aria-hidden="true" />
+      <span>{badge.text}</span>
+    </span>
+  )
+}
+
 export function EntryRow({
   row,
   selected,
@@ -66,8 +86,8 @@ export function EntryRow({
   onReveal,
 }: Props) {
   const m = row.meta
-  // Re-render each second for the VOID countdown.
-  useVaultStore((s) => (m.voidUntil ? s.now : 0))
+  // Re-render each second for the VOID countdown, and once a minute so expiry rolls over at local midnight.
+  useVaultStore((s) => (m.voidUntil ? s.now : Math.floor(s.now / 60)))
   const copiedTag = useVaultStore((s) => s.copied)
   const field = row.key ? 'value' : 'password'
   const rk = revealKey(m.id, field, row.key)
@@ -75,12 +95,23 @@ export function EntryRow({
   const wipe = useLinger(shown, HIDE_MS, rk)
   const copied = copiedTag === `row:${row.rid}`
   const revealable = !m.damaged && (row.key || m.kind === 'login')
+  const expiry =
+    m.damaged || m.voidUntil
+      ? null
+      : row.key
+        ? expiryLabel(m.expires?.[row.key])
+        : m.kind === 'login'
+          ? expiryLabel(m.expiresAt)
+          : m.kind === 'environment'
+            ? envExpiryLabel(m)
+            : null
 
   const title =
     m.kind === 'environment' && inProject && !row.key ? (
       <span className="tt">
         <span className="sr">Environment: </span>
         <EnvTag name={m.name ?? ''} />
+        {expiry ? <ExpiryChip badge={expiry} /> : null}
       </span>
     ) : (
       <span className="tt">
@@ -92,6 +123,7 @@ export function EntryRow({
           {row.key ?? (m.kind === 'environment' ? projectName : m.title)}
         </span>
         {m.kind === 'environment' ? <EnvTag name={m.name ?? ''} srPrefix=", " /> : null}
+        {expiry ? <ExpiryChip badge={expiry} /> : null}
       </span>
     )
 

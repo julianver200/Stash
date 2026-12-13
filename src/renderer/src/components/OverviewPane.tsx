@@ -21,7 +21,7 @@ import { useVaultStore } from '../stores/useVaultStore'
 import { Figure } from './Figure'
 import { ClipPill, VaultEmpty } from './ListPane'
 import { plural, unit } from '../lib/format'
-import { StateIcon } from './StateIcon'
+import { StateIcon, type StateTone } from './StateIcon'
 import { Badge } from '@/components/ui/badge'
 import {
   Card,
@@ -100,6 +100,7 @@ function drillTo(view: View, filters: Filters | undefined, message: string) {
 export function OverviewPane() {
   const items = useVaultStore((s) => s.items)
   const loaded = useVaultStore((s) => s.loaded)
+  const passwordCheckPending = useVaultStore((s) => s.passwordCheckPending)
   // The store ticks every second; the stats recompute once a minute, on the same clock the list
   // filters use, so a health count and the filtered list it opens agree.
   const minute = useVaultStore((s) => Math.floor((s.now || Date.now() / 1000) / 60))
@@ -151,7 +152,7 @@ export function OverviewPane() {
               })
             }}
           >
-            <Health stats={stats} />
+            <Health stats={stats} passwordCheckPending={passwordCheckPending} />
             <Facts totals={stats.totals} />
             <ChartsBoundary>
               <Suspense fallback={null}>
@@ -167,15 +168,22 @@ export function OverviewPane() {
 }
 
 interface HealthRow {
-  label: string
+  id: string
+  label: ReactNode
   value: ReactNode
   /** The same sentence for assistive tech, without markup. */
   spoken: string
-  tone: 'ok' | 'warn' | 'danger'
+  tone: StateTone
   open?: { view: View; filters: Filters }
 }
 
-function Health({ stats }: { stats: OverviewStats }) {
+function Health({
+  stats,
+  passwordCheckPending,
+}: {
+  stats: OverviewStats
+  passwordCheckPending: boolean
+}) {
   const { health, totals } = stats
   const rows: HealthRow[] = []
   if (health.logins > 0) {
@@ -183,57 +191,165 @@ function Health({ stats }: { stats: OverviewStats }) {
     rows.push(
       without > 0
         ? {
+            id: 'totp',
             label: 'Logins without 2FA',
             value: (
               <>
                 <Figure value={without} /> of {counted(health.logins, 'login')}
               </>
             ),
-            spoken: `${without} of ${plural(health.logins, 'login')}`,
+            spoken: `Logins without 2FA: ${without} of ${plural(health.logins, 'login')}`,
             tone: 'warn',
             open: { view: 'login', filters: { noTotp: true } },
           }
         : {
+            id: 'totp',
             label: 'Every login has 2FA',
             value: counted(health.logins, 'login'),
-            spoken: plural(health.logins, 'login'),
+            spoken: `Every login has 2FA: ${plural(health.logins, 'login')}`,
             tone: 'ok',
           },
     )
+    if (passwordCheckPending) {
+      rows.push(
+        {
+          id: 'weak',
+          label: 'Weak passwords',
+          value: 'Checking passwords…',
+          spoken: 'Weak passwords: Checking passwords…',
+          tone: 'info',
+        },
+        {
+          id: 'reused',
+          label: 'Reused passwords',
+          value: 'Checking passwords…',
+          spoken: 'Reused passwords: Checking passwords…',
+          tone: 'info',
+        },
+      )
+    } else {
+      rows.push(
+        health.weakPasswords > 0
+          ? {
+              id: 'weak',
+              label: counted(health.weakPasswords, 'weak password'),
+              value: '',
+              spoken: plural(health.weakPasswords, 'weak password'),
+              tone: 'warn',
+              open: { view: 'login', filters: { weak: true } },
+            }
+          : {
+              id: 'weak',
+              label: 'No weak passwords',
+              value: counted(health.logins, 'login'),
+              spoken: `No weak passwords: ${plural(health.logins, 'login')}`,
+              tone: 'ok',
+            },
+        health.reusedPasswords > 0
+          ? {
+              id: 'reused',
+              label: counted(health.reusedPasswords, 'reused password'),
+              value: '',
+              spoken: plural(health.reusedPasswords, 'reused password'),
+              tone: 'warn',
+              open: { view: 'login', filters: { reused: true } },
+            }
+          : {
+              id: 'reused',
+              label: 'No reused passwords',
+              value: counted(health.logins, 'login'),
+              spoken: `No reused passwords: ${plural(health.logins, 'login')}`,
+              tone: 'ok',
+            },
+      )
+    }
   }
   if (totals.environments > 0) {
     rows.push(
       health.staleKeys > 0
         ? {
+            id: 'stale',
             label: 'Keys not rotated in 90 days',
             value: (
               <>
                 {counted(health.staleKeys, 'key')} in {counted(health.staleEnvs, 'environment')}
               </>
             ),
-            spoken: `${plural(health.staleKeys, 'key')} in ${plural(health.staleEnvs, 'environment')}`,
+            spoken: `Keys not rotated in 90 days: ${plural(health.staleKeys, 'key')} in ${plural(health.staleEnvs, 'environment')}`,
             tone: 'warn',
             open: { view: 'all', filters: { stale90d: true } },
           }
         : {
+            id: 'stale',
             label: 'Every key rotated in the last 90 days',
             value: counted(totals.keys, 'key'),
-            spoken: plural(totals.keys, 'key'),
+            spoken: `Every key rotated in the last 90 days: ${plural(totals.keys, 'key')}`,
+            tone: 'ok',
+          },
+    )
+  }
+  if (health.logins > 0 || totals.environments > 0) {
+    rows.push(
+      health.expired > 0
+        ? {
+            id: 'expired',
+            label: (
+              <>
+                <Figure value={health.expired} /> expired
+              </>
+            ),
+            value: '',
+            spoken: `${health.expired} expired`,
+            tone: 'danger',
+            open: { view: 'all', filters: { expired: true } },
+          }
+        : {
+            id: 'expired',
+            label: 'Nothing expired',
+            value: '',
+            spoken: 'Nothing expired',
+            tone: 'ok',
+          },
+      health.expiring > 0
+        ? {
+            id: 'expiring',
+            label: (
+              <>
+                <Figure value={health.expiring} /> expiring within 14 days
+              </>
+            ),
+            value: '',
+            spoken: `${health.expiring} expiring within 14 days`,
+            tone: 'warn',
+            open: { view: 'all', filters: { expiring: true } },
+          }
+        : {
+            id: 'expiring',
+            label: 'Nothing expiring within 14 days',
+            value: '',
+            spoken: 'Nothing expiring within 14 days',
             tone: 'ok',
           },
     )
   }
   if (health.damaged > 0) {
     rows.push({
+      id: 'damaged',
       label: 'Damaged entries',
       value: counted(health.damaged, 'entry', 'entries'),
-      spoken: plural(health.damaged, 'entry', 'entries'),
+      spoken: `Damaged entries: ${plural(health.damaged, 'entry', 'entries')}`,
       tone: 'danger',
       open: { view: 'all', filters: { damaged: true } },
     })
   }
   if (rows.length === 0) {
-    rows.push({ label: 'Nothing needs attention', value: '', spoken: '', tone: 'ok' })
+    rows.push({
+      id: 'clean',
+      label: 'Nothing needs attention',
+      value: '',
+      spoken: 'Nothing needs attention',
+      tone: 'ok',
+    })
   }
 
   return (
@@ -248,7 +364,7 @@ function Health({ stats }: { stats: OverviewStats }) {
         <CardContent className="px-0">
           <ul className="ovw-health">
             {rows.map((r) => (
-              <li key={r.label}>{r.open ? <HealthLink row={r} /> : <HealthLine row={r} />}</li>
+              <li key={r.id}>{r.open ? <HealthLink row={r} /> : <HealthLine row={r} />}</li>
             ))}
           </ul>
         </CardContent>
@@ -273,8 +389,8 @@ function HealthLink({ row }: { row: HealthRow }) {
     <button
       type="button"
       className="ovw-row"
-      aria-label={`${row.label}: ${row.spoken}`}
-      onClick={() => drillTo(open.view, open.filters, `${row.label}: ${row.spoken}.`)}
+      aria-label={row.spoken}
+      onClick={() => drillTo(open.view, open.filters, `${row.spoken}.`)}
     >
       <StateIcon tone={row.tone} />
       <span className="flex-1">{row.label}</span>

@@ -32,6 +32,7 @@ import {
   applyFilters,
   keyish,
   listView,
+  parseQuery,
   search,
   sortRows,
   type KindChip,
@@ -188,9 +189,22 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
     ...(f.damaged
       ? [{ label: 'Damaged', clear: () => s.setFilters({ ...f, damaged: false }) }]
       : []),
+    ...(f.weak
+      ? [{ label: 'Weak password', clear: () => s.setFilters({ ...f, weak: false }) }]
+      : []),
+    ...(f.reused
+      ? [{ label: 'Reused password', clear: () => s.setFilters({ ...f, reused: false }) }]
+      : []),
+    ...(f.expired
+      ? [{ label: 'Expired', clear: () => s.setFilters({ ...f, expired: false }) }]
+      : []),
+    ...(f.expiring
+      ? [{ label: 'Expiring soon', clear: () => s.setFilters({ ...f, expiring: false }) }]
+      : []),
   ]
   const sortNow: SortKey = s.sort ?? (s.view === 'recent' ? 'activity' : 'name')
-  const words = q.split(/\s+/).filter(Boolean).length
+  const words = q ? parseQuery(q).words.length : 0
+  const textQuery = s.searchText.trim() || q
   const ad = selRow ? `opt-${selRow.rid}` : undefined
 
   // Under the title: a project shows its totals as headline figures (AC-11); every other view
@@ -378,7 +392,7 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
               <p className="rmeta">
                 <Figure value={rows.length} /> {unit(rows.length, 'match', 'matches')} across the
                 vault
-                {keyish(q) && rows.some((r) => r.key) ? ', keys first' : ''}
+                {keyish(textQuery) && rows.some((r) => r.key) ? ', keys first' : ''}
                 {words > 1 ? ', matching every word' : ''}.
               </p>
             ) : null}
@@ -420,8 +434,20 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
 }
 
 function EmptyList() {
-  const { items, q, view, filters, setFilters, startEdit, projectId } = useVaultStore()
-  const query = q.trim()
+  const {
+    items,
+    q,
+    searchText,
+    searchChips,
+    clearSearch,
+    view,
+    filters,
+    setFilters,
+    startEdit,
+    projectId,
+  } = useVaultStore()
+  const query = searchText.trim() || q.trim()
+  const chipsOnly = !searchText.trim() && searchChips.length > 0
   const vaultEmpty = !items.some((m) => m.kind !== 'project')
   if (query) {
     const multi = query.split(/\s+/).length > 1
@@ -430,15 +456,21 @@ function EmptyList() {
         icon={SearchX}
         title={`No entries match “${query}”.`}
         description={
-          multi
-            ? 'Every word has to match a title, username, project, environment, or key name.'
-            : 'Check the spelling, or save it as a new login.'
+          chipsOnly
+            ? 'Clear or remove a filter chip to see more entries.'
+            : multi
+              ? 'Every word has to match a title, username, project, environment, or key name.'
+              : 'Check the spelling, or save it as a new login.'
         }
       >
-        <Button className="max-w-full" onClick={() => startEdit({ kind: 'login' })}>
-          <Plus aria-hidden="true" />
-          <span className="fv">Create “{query}”</span>
-        </Button>
+        {chipsOnly ? (
+          <Button onClick={() => clearSearch()}>Clear filters</Button>
+        ) : (
+          <Button className="max-w-full" onClick={() => startEdit({ kind: 'login' })}>
+            <Plus aria-hidden="true" />
+            <span className="fv">Create “{query}”</span>
+          </Button>
+        )}
       </EmptyState>
     )
   }
