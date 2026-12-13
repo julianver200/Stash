@@ -15,6 +15,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Sheet,
   SheetContent,
@@ -23,7 +24,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Switch } from '@/components/ui/switch'
 import { TextField as BaseField } from '@/components/TextField'
+import { cn } from '@/lib/utils'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -61,7 +64,20 @@ import { PasteEnv } from './PasteEnv'
 import { announce, api } from '../lib/api'
 import { ERROR_COPY, showErrors, useSubmit } from '../lib/useSubmit'
 import { FormError } from './FormError'
+import { StateIcon } from './StateIcon'
 import { describedBy, escCancels, GEN_MAX, GEN_MIN, parseGenLength, TITLE_MAX } from '../lib/fields'
+import {
+  getGeneratorPrefs,
+  parseWordsCount,
+  setGeneratorPrefs,
+  WORDS_MAX,
+  WORDS_MIN,
+  type GeneratorFormat,
+  type GeneratorMode,
+  type PassphraseSeparator,
+} from '../lib/generator-prefs'
+import type { StrengthLevel } from '../../../shared/ipc/meta'
+import { localDateString } from '../../../shared/stats/overview'
 import { useVaultStore, type EditTarget } from '../stores/useVaultStore'
 
 const HIDDEN = 'Hidden · type to replace'
@@ -83,6 +99,7 @@ function SecretInput({
   multiline,
   hideLabel,
   placeholder,
+  labelAside,
 }: {
   label: string
   id?: string
@@ -94,6 +111,7 @@ function SecretInput({
   multiline?: boolean
   hideLabel?: boolean
   placeholder?: string
+  labelAside?: ReactNode
 }) {
   const auto = useId()
   const inputId = `${auto}-in`
@@ -131,14 +149,194 @@ function SecretInput({
   }
   return (
     <div className="fieldset">
-      <label htmlFor={inputId} className={hideLabel ? 'sr' : 'flabel'}>
-        {label}
-      </label>
+      {hideLabel ? (
+        <label htmlFor={inputId} className="sr">
+          {label}
+        </label>
+      ) : (
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor={inputId} className="flabel">
+            {label}
+          </label>
+          {labelAside}
+        </div>
+      )}
       <div className="secrow">
         {multiline ? <textarea {...common} rows={4} /> : <input {...common} type="text" />}
         {existing && !value.touched && value.value === '' ? (
           <Button variant="ghost" size="sm" onClick={() => void reveal()}>
             Reveal
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+const STRENGTH_META: Record<
+  StrengthLevel,
+  { label: string; tone: 'danger' | 'warn' | 'ok'; colorClass: string }
+> = {
+  weak: { label: 'Weak', tone: 'danger', colorClass: 'text-(color:--color-danger)' },
+  fair: { label: 'Fair', tone: 'warn', colorClass: 'text-(color:--color-warning)' },
+  strong: { label: 'Strong', tone: 'ok', colorClass: 'text-(color:--color-success)' },
+}
+
+function PasswordStrength({ level }: { level: StrengthLevel | null }) {
+  if (!level) return null
+  const cfg = STRENGTH_META[level]
+  return (
+    <span
+      className={cn('inline-flex items-center gap-1.5 text-meta font-medium', cfg.colorClass)}
+      aria-label={`Password strength: ${cfg.label}`}
+    >
+      <StateIcon tone={cfg.tone} />
+      <span>{cfg.label}</span>
+    </span>
+  )
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+function addMonthsLocal(months: number, now = Date.now()): string {
+  const base = new Date(now)
+  const targetMonth = base.getMonth() + months
+  const year = base.getFullYear() + Math.floor(targetMonth / 12)
+  const month = ((targetMonth % 12) + 12) % 12
+  const lastDay = new Date(year, month + 1, 0).getDate()
+  const day = Math.min(base.getDate(), lastDay)
+  return localDateString(new Date(year, month, day).getTime())
+}
+
+function isValidIsoDate(raw: string): boolean {
+  if (!ISO_DATE_RE.test(raw)) return false
+  const [y, m, d] = raw.split('-').map(Number)
+  if (y === undefined || m === undefined || d === undefined) return false
+  const dt = new Date(y, m - 1, d)
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d
+}
+
+type ExpiryChoice = 'none' | '1m' | '3m' | '1y' | 'custom'
+
+function ExpiryField({
+  value,
+  onChange,
+  contextLabel,
+  compact,
+}: {
+  value: string | null
+  onChange: (next: string | null) => void
+  /** Screen-reader context when multiple expiry controls appear in one form (e.g. a KEY name). */
+  contextLabel?: string
+  compact?: boolean
+}) {
+  const selectId = useId()
+  const dateId = useId()
+  const dateRef = useRef<HTMLInputElement>(null)
+  const focusDateOnClose = useRef(false)
+  const [choice, setChoice] = useState<ExpiryChoice>(() => (value ? 'custom' : 'none'))
+  const [customOpen, setCustomOpen] = useState(false)
+
+  useEffect(() => {
+    if (value === null && !customOpen) {
+      setChoice('none')
+    } else if (value !== null && choice === 'none') {
+      setChoice('custom')
+    }
+  }, [value, customOpen, choice])
+
+  function handleChoice(next: string) {
+    const c = next as ExpiryChoice
+    setChoice(c)
+    if (c === 'none') {
+      setCustomOpen(false)
+      onChange(null)
+    } else if (c === '1m') {
+      setCustomOpen(false)
+      onChange(addMonthsLocal(1))
+    } else if (c === '3m') {
+      setCustomOpen(false)
+      onChange(addMonthsLocal(3))
+    } else if (c === '1y') {
+      setCustomOpen(false)
+      onChange(addMonthsLocal(12))
+    } else {
+      setCustomOpen(true)
+      focusDateOnClose.current = true
+    }
+  }
+
+  const showDateInput = value !== null || customOpen
+  const dateLabel = contextLabel ? `Custom date for ${contextLabel}` : 'Custom date'
+
+  return (
+    <div className={compact ? 'flex flex-wrap items-center gap-2' : 'fieldset'}>
+      <label htmlFor={selectId} className="flabel">
+        Expires
+        {contextLabel ? <span className="sr"> for {contextLabel}</span> : null}
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={choice} onValueChange={handleChoice}>
+          <SelectTrigger
+            id={selectId}
+            size={compact ? 'sm' : 'default'}
+            className={compact ? 'w-36' : 'w-40'}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent
+            onCloseAutoFocus={(e) => {
+              if (!focusDateOnClose.current) return
+              e.preventDefault()
+              focusDateOnClose.current = false
+              window.setTimeout(() => dateRef.current?.focus(), 0)
+            }}
+          >
+            <SelectGroup>
+              <SelectItem value="none">No expiry</SelectItem>
+              <SelectItem value="1m">In 1 month</SelectItem>
+              <SelectItem value="3m">In 3 months</SelectItem>
+              <SelectItem value="1y">In 1 year</SelectItem>
+              <SelectItem value="custom">Custom date</SelectItem>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        {showDateInput ? (
+          <Input
+            ref={dateRef}
+            id={dateId}
+            type="date"
+            aria-label={dateLabel}
+            value={value ?? ''}
+            className={cn('font-mono', compact ? 'h-8 w-40' : 'w-44')}
+            onChange={(e) => {
+              const raw = e.target.value
+              if (!raw) {
+                setCustomOpen(true)
+                setChoice('custom')
+                onChange(null)
+                return
+              }
+              if (isValidIsoDate(raw)) {
+                setChoice('custom')
+                onChange(raw)
+              }
+            }}
+          />
+        ) : null}
+        {value !== null ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            title={contextLabel ? `Clear expiry for ${contextLabel}` : 'Clear expiry'}
+            onClick={() => {
+              setCustomOpen(false)
+              setChoice('none')
+              onChange(null)
+            }}
+          >
+            Clear
           </Button>
         ) : null}
       </div>
@@ -334,6 +532,9 @@ function LoginEditor({ id }: { id?: string }) {
   const [totp, setTotp] = useState('')
   const [removeTotp, setRemoveTotp] = useState(false)
   const [totpErr, setTotpErr] = useState<string | null>(null)
+  const [expiresAt, setExpiresAt] = useState<string | null>(m?.expiresAt ?? null)
+  const [typedStrength, setTypedStrength] = useState<StrengthLevel | null>(null)
+  const strengthReq = useRef(0)
   const [gen, setGen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const { busy, error, run, fail } = useSubmit()
@@ -345,14 +546,46 @@ function LoginEditor({ id }: { id?: string }) {
     password.touched ||
     notes.touched ||
     totp !== '' ||
-    removeTotp
+    removeTotp ||
+    expiresAt !== (m?.expiresAt ?? null)
   useEffect(() => setDirty(dirty), [dirty, setDirty])
+
+  useEffect(() => {
+    if (!password.touched && (!password.value || m?.passwordStrength)) {
+      strengthReq.current += 1
+      setTypedStrength(null)
+      return
+    }
+    if (password.value === '') {
+      strengthReq.current += 1
+      setTypedStrength(null)
+      return
+    }
+    let live = true
+    const reqId = ++strengthReq.current
+    const timer = window.setTimeout(() => {
+      void window.stashApi.passwordStrength({ password: password.value }).then((r) => {
+        if (!live || strengthReq.current !== reqId || !r.ok) return
+        setTypedStrength(r.data.level)
+      })
+    }, 120)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [password.touched, password.value, m?.passwordStrength])
+
+  const displayedStrength: StrengthLevel | null = password.touched
+    ? password.value === ''
+      ? null
+      : typedStrength
+    : (m?.passwordStrength ?? (password.value ? typedStrength : null))
 
   async function save() {
     if (!title.trim()) return showErrors(form.current, () => setErr('Name the login.'))
     setErr(null)
     const r = await run(async () => {
-      const r = await api.loginSave({
+      const r = await window.stashApi.loginSave({
         ...(id ? { id } : {}),
         title: title.trim(),
         // Stray spaces around a pasted username or URL are never meant (#30).
@@ -361,6 +594,7 @@ function LoginEditor({ id }: { id?: string }) {
         ...(password.touched ? { password: password.value } : {}),
         ...(notes.touched ? { notes: notes.value } : {}),
         ...(totp.trim() ? { totp: { uri: totp.trim() } } : removeTotp ? { totp: null } : {}),
+        ...(expiresAt !== (m?.expiresAt ?? null) ? { expiresAt } : {}),
       })
       if (r.ok) await load()
       return r
@@ -410,6 +644,7 @@ function LoginEditor({ id }: { id?: string }) {
         existing={Boolean(id)}
         value={password}
         onChange={setPassword}
+        labelAside={<PasswordStrength level={displayedStrength} />}
       />
       <div>
         <Button variant="ghost" size="sm" aria-expanded={gen} onClick={() => setGen(!gen)}>
@@ -463,6 +698,7 @@ function LoginEditor({ id }: { id?: string }) {
           Storing the 2FA secret here means anyone who opens this vault has both factors.
         </span>
       </div>
+      <ExpiryField value={expiresAt} onChange={setExpiresAt} />
       <SecretInput
         label="Notes"
         placeholder="Recovery hints, PINs, anything else"
@@ -478,9 +714,11 @@ function LoginEditor({ id }: { id?: string }) {
 }
 
 interface EnvRow {
+  uid: number
   key: string
-  orig?: string
+  originalKey?: string
   value: Secret
+  expiresAt: string | null
 }
 
 function EnvEditor({ id, projectId }: { id?: string; projectId?: string }) {
@@ -489,8 +727,15 @@ function EnvEditor({ id, projectId }: { id?: string; projectId?: string }) {
   const projects = items.filter((x) => x.kind === 'project')
   const [pid, setPid] = useState(projectId ?? m?.projectId ?? projects[0]?.id ?? '')
   const [name, setName] = useState(m?.name ?? '')
+  const nextRowUid = useRef(0)
   const [rows, setRows] = useState<EnvRow[]>(() =>
-    (m?.keys ?? []).map((k) => ({ key: k, orig: k, value: blank })),
+    (m?.keys ?? []).map((k) => ({
+      uid: ++nextRowUid.current,
+      key: k,
+      originalKey: k,
+      value: blank,
+      expiresAt: m?.expires?.[k] ?? null,
+    })),
   )
   const [nameErr, setNameErr] = useState<string | null>(null)
   // Each bad KEY row carries its own error, named after the key (#9).
@@ -500,7 +745,12 @@ function EnvEditor({ id, projectId }: { id?: string; projectId?: string }) {
   const dirty =
     name !== (m?.name ?? '') ||
     rows.length !== (m?.keys?.length ?? 0) ||
-    rows.some((r, i) => r.key !== m?.keys?.[i] || r.value.touched)
+    rows.some(
+      (r, i) =>
+        r.key !== m?.keys?.[i] ||
+        r.value.touched ||
+        r.expiresAt !== (r.originalKey ? (m?.expires?.[r.originalKey] ?? null) : null),
+    )
   useEffect(() => setDirty(dirty), [dirty, setDirty])
   const project = projects.find((p) => p.id === pid)
 
@@ -511,12 +761,10 @@ function EnvEditor({ id, projectId }: { id?: string; projectId?: string }) {
     rows.forEach((row, i) => {
       const k = row.key.trim()
       if (!k) errs[i] = `Key ${i + 1} needs a name.`
-      else if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,255}$/.test(k))
+      else if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,255}$/.test(k) || k === '__proto__')
         errs[i] =
           `${k} isn't a valid key. Start with a letter or _, then use letters, digits, _ . or -.`
       else if (seen.has(k)) errs[i] = `${k} is already in this environment.`
-      else if (row.orig && row.orig !== k && !row.value.touched)
-        errs[i] = `${k} was renamed from ${row.orig}, so type its value again.`
       seen.add(k)
     })
     return errs
@@ -537,15 +785,22 @@ function EnvEditor({ id, projectId }: { id?: string; projectId?: string }) {
     setNameErr(null)
     setRowErrs({})
     const r = await run(async () => {
-      const r = await api.envSave({
+      const r = await window.stashApi.envSave({
         ...(id ? { id } : {}),
         projectId: pid,
         name: name.trim(),
         rows: rows.map((row) => {
           const key = row.key.trim()
-          // Untouched and not renamed: omit the value so the stored one is kept (AC-32).
-          if (!row.value.touched && row.orig === key) return { key }
-          return { key, value: row.value.value }
+          const renamed = Boolean(row.originalKey && key !== row.originalKey)
+          const origExpiry = row.originalKey ? (m?.expires?.[row.originalKey] ?? null) : null
+          const expiryChanged = row.expiresAt !== origExpiry
+          return {
+            key,
+            ...(renamed ? { renamedFrom: row.originalKey } : {}),
+            // Untouched existing row (including renames): omit value so stored secret stays in main (AC-32, AC-75).
+            ...(row.value.touched || !row.originalKey ? { value: row.value.value } : {}),
+            ...(expiryChanged ? { expiresAt: row.expiresAt } : {}),
+          }
         }),
       })
       if (r.ok) await load()
@@ -616,67 +871,90 @@ function EnvEditor({ id, projectId }: { id?: string; projectId?: string }) {
           </div>
         ) : null}
         {rows.map((row, i) => (
-          <div className="envrow" key={i}>
-            <div className="fieldset">
-              <label className="sr" htmlFor={`k-${i}`}>
-                Key {i + 1}
-              </label>
-              <input
-                id={`k-${i}`}
-                className={`in mono${rowErrs[i] ? ' err' : ''}`}
-                value={row.key}
-                placeholder="KEY_NAME"
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={rowErrs[i] ? true : undefined}
-                aria-describedby={rowErrs[i] ? `k-${i}-err` : undefined}
-                onChange={(e) => {
-                  setRows(rows.map((r, j) => (j === i ? { ...r, key: e.target.value } : r)))
-                  if (rowErrs[i])
-                    setRowErrs((errs) => {
-                      const next = { ...errs }
-                      delete next[i]
-                      return next
-                    })
-                }}
+          <div
+            className="flex flex-col gap-2 border-b border-border pb-3 last:border-b-0"
+            key={row.uid}
+          >
+            <div className="envrow">
+              <div className="fieldset">
+                <label className="sr" htmlFor={`k-${i}`}>
+                  Key {i + 1}
+                </label>
+                <input
+                  id={`k-${i}`}
+                  className={`in mono${rowErrs[i] ? ' err' : ''}`}
+                  value={row.key}
+                  placeholder="KEY_NAME"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={rowErrs[i] ? true : undefined}
+                  aria-describedby={rowErrs[i] ? `k-${i}-err` : undefined}
+                  onChange={(e) => {
+                    setRows(rows.map((r, j) => (j === i ? { ...r, key: e.target.value } : r)))
+                    if (rowErrs[i])
+                      setRowErrs((errs) => {
+                        const next = { ...errs }
+                        delete next[i]
+                        return next
+                      })
+                  }}
+                />
+                {rowErrs[i] ? (
+                  <span className="errt" id={`k-${i}-err`}>
+                    {rowErrs[i]}
+                  </span>
+                ) : null}
+              </div>
+              <SecretInput
+                label={`Value of ${row.key || `key ${i + 1}`}`}
+                hideLabel
+                placeholder="value"
+                id={row.originalKey ? id : undefined}
+                field="value"
+                keyName={row.originalKey}
+                existing={Boolean(row.originalKey)}
+                value={row.value}
+                onChange={(v) => setRows(rows.map((r, j) => (j === i ? { ...r, value: v } : r)))}
               />
-              {rowErrs[i] ? (
-                <span className="errt" id={`k-${i}-err`}>
-                  {rowErrs[i]}
-                </span>
-              ) : null}
+              <button
+                type="button"
+                className="eye"
+                aria-label={`Remove ${row.key || `key ${i + 1}`}`}
+                onClick={() => {
+                  setRows(rows.filter((_, j) => j !== i))
+                  // Errors are kept by row index, which a removal shifts; the next Save checks again.
+                  setRowErrs({})
+                }}
+              >
+                <Trash2 className="i" aria-hidden="true" />
+              </button>
             </div>
-            <SecretInput
-              label={`Value of ${row.key || `key ${i + 1}`}`}
-              hideLabel
-              placeholder="value"
-              id={row.orig ? id : undefined}
-              field="value"
-              keyName={row.orig}
-              existing={Boolean(row.orig)}
-              value={row.value}
-              onChange={(v) => setRows(rows.map((r, j) => (j === i ? { ...r, value: v } : r)))}
+            <ExpiryField
+              compact
+              contextLabel={row.key.trim() || `key ${i + 1}`}
+              value={row.expiresAt}
+              onChange={(exp) =>
+                setRows(rows.map((r, j) => (j === i ? { ...r, expiresAt: exp } : r)))
+              }
             />
-            <button
-              type="button"
-              className="eye"
-              aria-label={`Remove ${row.key || `key ${i + 1}`}`}
-              onClick={() => {
-                setRows(rows.filter((_, j) => j !== i))
-                // Errors are kept by row index, which a removal shifts; the next Save checks again.
-                setRowErrs({})
-              }}
-            >
-              <Trash2 className="i" aria-hidden="true" />
-            </button>
           </div>
         ))}
         <div>
           <Button
             variant="ghost"
-            onClick={() => setRows([...rows, { key: '', value: { value: '', touched: true } }])}
+            onClick={() =>
+              setRows([
+                ...rows,
+                {
+                  uid: ++nextRowUid.current,
+                  key: '',
+                  value: { value: '', touched: true },
+                  expiresAt: null,
+                },
+              ])
+            }
           >
-            <Plus aria-hidden="true" />
+            <Plus data-icon="inline-start" aria-hidden="true" />
             Add key
           </Button>
         </div>
@@ -979,100 +1257,249 @@ export function ProjectDialog({
   )
 }
 
-/** DESIGN.md password generator: length 8–128, character sets, or hex/base64 for keys (AC-19). */
+/** DESIGN.md password generator: characters (length 8–128, sets, hex/base64) or passphrase (AC-19, AC-54, AC-55). */
 function GeneratorPanel({ onUse }: { onUse: (value: string) => void }) {
-  // The length is kept as typed and checked on blur and before generating, never per keystroke (#14).
-  const [length, setLength] = useState('24')
+  const [initial] = useState(() => getGeneratorPrefs())
+  const [mode, setMode] = useState<GeneratorMode>(initial.mode)
+  // Length and words are kept as typed and checked on blur and before generating (#14).
+  const [length, setLength] = useState(() => String(initial.length))
   const [lenErr, setLenErr] = useState<string | null>(null)
-  const [sets, setSets] = useState({ upper: true, lower: true, digits: true, symbols: true })
-  const [format, setFormat] = useState<'chars' | 'hex' | 'base64'>('chars')
+  const [sets, setSets] = useState(initial.sets)
+  const [format, setFormat] = useState<GeneratorFormat>(initial.format)
+  const [wordsRaw, setWordsRaw] = useState(() => String(initial.words))
+  const [wordsValid, setWordsValid] = useState(initial.words)
+  const [wordsErr, setWordsErr] = useState<string | null>(null)
+  const [separator, setSeparator] = useState<PassphraseSeparator>(initial.separator)
+  const [capitalize, setCapitalize] = useState(initial.capitalize)
   const [err, setErr] = useState<string | null>(null)
   const lenRef = useRef<HTMLInputElement>(null)
+  const wordsRef = useRef<HTMLInputElement>(null)
+  const capId = useId()
+
   async function run() {
+    if (mode === 'passphrase') {
+      const pw = parseWordsCount(wordsRaw)
+      if ('error' in pw) {
+        flushSync(() => setWordsErr(pw.error))
+        wordsRef.current?.focus()
+        return
+      }
+      const r = await window.stashApi.generatorGenerate({
+        format: 'passphrase',
+        words: pw.words,
+        separator,
+        capitalize,
+      })
+      if (!r.ok) {
+        setErr("Couldn't generate passphrase. Try again.")
+        return
+      }
+      setErr(null)
+      onUse(r.data.value)
+      return
+    }
+
     const p = parseGenLength(length)
     if ('error' in p) {
       flushSync(() => setLenErr(p.error))
       lenRef.current?.focus()
       return
     }
-    const r = await api.generatorGenerate({ length: p.length, sets, format })
+    const r = await window.stashApi.generatorGenerate({ length: p.length, sets, format })
     if (!r.ok) return setErr('Choose at least one character set.')
     setErr(null)
     onUse(r.data.value)
   }
+
   return (
     <div className="genpanel" role="group" aria-label="Password generator">
-      <div className="fieldset">
-        <label htmlFor="genlen" className="flabel">
-          Length
-        </label>
-        <input
-          ref={lenRef}
-          id="genlen"
-          className={`in${lenErr ? ' err' : ''}`}
-          type="number"
-          inputMode="numeric"
-          min={GEN_MIN}
-          max={GEN_MAX}
-          value={length}
-          aria-invalid={lenErr ? true : undefined}
-          aria-describedby={describedBy(lenErr && 'genlen-err')}
-          onChange={(e) => {
-            setLength(e.target.value)
-            setLenErr(null)
-          }}
-          onBlur={() => {
-            const p = parseGenLength(length)
-            setLenErr('error' in p ? p.error : null)
-          }}
-        />
-        {lenErr ? (
-          <span className="errt" id="genlen-err">
-            {lenErr}
-          </span>
-        ) : null}
-      </div>
-      <div className="fieldset">
-        <label htmlFor="genfmt" className="flabel">
-          Format
-        </label>
-        <Select value={format} onValueChange={(v) => setFormat(v as typeof format)}>
-          <SelectTrigger id="genfmt">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value="chars">Characters</SelectItem>
-              <SelectItem value="hex">Hex key</SelectItem>
-              <SelectItem value="base64">Base64 key</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      </div>
-      {format === 'chars' ? (
-        <fieldset className="gensets">
-          <legend className="flabel">Characters</legend>
-          {(
-            [
-              ['upper', 'A–Z'],
-              ['lower', 'a–z'],
-              ['digits', '0–9'],
-              ['symbols', 'Symbols'],
-            ] as const
-          ).map(([k, label]) => (
-            <label key={k} className="check">
+      <Tabs
+        value={mode}
+        onValueChange={(v) => {
+          const next = v as GeneratorMode
+          setMode(next)
+          setErr(null)
+          setGeneratorPrefs({ mode: next })
+        }}
+        className="w-full gap-3"
+      >
+        <TabsList aria-label="Generator mode">
+          <TabsTrigger value="characters">Characters</TabsTrigger>
+          <TabsTrigger value="passphrase">Passphrase</TabsTrigger>
+        </TabsList>
+        <TabsContent value="characters">
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+            <div className="fieldset">
+              <label htmlFor="genlen" className="flabel">
+                Length
+              </label>
               <input
-                type="checkbox"
-                checked={sets[k]}
-                onChange={(e) => setSets({ ...sets, [k]: e.target.checked })}
+                ref={lenRef}
+                id="genlen"
+                className={`in${lenErr ? ' err' : ''}`}
+                type="number"
+                inputMode="numeric"
+                min={GEN_MIN}
+                max={GEN_MAX}
+                value={length}
+                aria-invalid={lenErr ? true : undefined}
+                aria-describedby={describedBy(lenErr && 'genlen-err')}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setLength(next)
+                  setLenErr(null)
+                  const p = parseGenLength(next)
+                  if ('length' in p) setGeneratorPrefs({ length: p.length })
+                }}
+                onBlur={() => {
+                  const p = parseGenLength(length)
+                  setLenErr('error' in p ? p.error : null)
+                }}
               />
-              {label}
-            </label>
-          ))}
-        </fieldset>
-      ) : null}
-      {err ? <span className="errt">{err}</span> : null}
-      <div>
+              {lenErr ? (
+                <span className="errt" id="genlen-err">
+                  {lenErr}
+                </span>
+              ) : null}
+            </div>
+            <div className="fieldset">
+              <label htmlFor="genfmt" className="flabel">
+                Format
+              </label>
+              <Select
+                value={format}
+                onValueChange={(v) => {
+                  const next = v as GeneratorFormat
+                  setFormat(next)
+                  setErr(null)
+                  setGeneratorPrefs({ format: next })
+                }}
+              >
+                <SelectTrigger id="genfmt">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="chars">Characters</SelectItem>
+                    <SelectItem value="hex">Hex key</SelectItem>
+                    <SelectItem value="base64">Base64 key</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+            {format === 'chars' ? (
+              <fieldset className="gensets">
+                <legend className="flabel">Characters</legend>
+                {(
+                  [
+                    ['upper', 'A–Z'],
+                    ['lower', 'a–z'],
+                    ['digits', '0–9'],
+                    ['symbols', 'Symbols'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <label key={k} className="check">
+                    <input
+                      type="checkbox"
+                      checked={sets[k]}
+                      onChange={(e) => {
+                        const nextSets = { ...sets, [k]: e.target.checked }
+                        setSets(nextSets)
+                        setErr(null)
+                        setGeneratorPrefs({ sets: nextSets })
+                      }}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+            ) : null}
+          </div>
+        </TabsContent>
+        <TabsContent value="passphrase">
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+            <div className="fieldset">
+              <label htmlFor="genwords" className="flabel">
+                Words
+              </label>
+              <input
+                ref={wordsRef}
+                id="genwords"
+                className={`in${wordsErr ? ' err' : ''}`}
+                type="number"
+                inputMode="numeric"
+                min={WORDS_MIN}
+                max={WORDS_MAX}
+                value={wordsRaw}
+                aria-invalid={wordsErr ? true : undefined}
+                aria-describedby={describedBy(wordsErr && 'genwords-err')}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setWordsRaw(next)
+                  setWordsErr(null)
+                  const p = parseWordsCount(next)
+                  if ('words' in p) {
+                    setWordsValid(p.words)
+                    setGeneratorPrefs({ words: p.words })
+                  }
+                }}
+                onBlur={() => {
+                  const p = parseWordsCount(wordsRaw)
+                  setWordsErr('error' in p ? p.error : null)
+                }}
+              />
+              {wordsErr ? (
+                <span className="errt" id="genwords-err">
+                  {wordsErr}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex w-44 flex-col gap-1.5">
+              <label htmlFor="gensep" className="flabel">
+                Separator
+              </label>
+              <Select
+                value={separator}
+                onValueChange={(v) => {
+                  const next = v as PassphraseSeparator
+                  setSeparator(next)
+                  setGeneratorPrefs({ separator: next })
+                }}
+              >
+                <SelectTrigger id="gensep" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="-">Hyphen (-)</SelectItem>
+                    <SelectItem value=" ">Space</SelectItem>
+                    <SelectItem value=".">Period (.)</SelectItem>
+                    <SelectItem value="_">Underscore (_)</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2 pb-2">
+              <Switch
+                id={capId}
+                checked={capitalize}
+                onCheckedChange={(checked) => {
+                  setCapitalize(checked)
+                  setGeneratorPrefs({ capitalize: checked })
+                }}
+              />
+              <label htmlFor={capId} className="cursor-pointer text-data select-none">
+                Capitalize words
+              </label>
+            </div>
+            <span className="meta pb-2 whitespace-nowrap">
+              <b className="mono">{wordsValid * 11}</b> bits
+            </span>
+          </div>
+        </TabsContent>
+      </Tabs>
+      {err ? <span className="errt w-full">{err}</span> : null}
+      <div className="w-full">
         {/* outline: the sheet's Save is its one primary (AC-1) */}
         <Button variant="outline" onClick={() => void run()}>
           Use generated password
