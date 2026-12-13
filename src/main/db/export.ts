@@ -20,7 +20,7 @@ import {
   readSecret,
   transaction,
 } from './repo'
-import { MAX_IMPORT_BYTES } from './schema'
+import { FORMAT_VERSION, MAX_IMPORT_BYTES } from './schema'
 
 export interface PlainItem {
   id: Buffer
@@ -38,7 +38,7 @@ export async function writeExport(
   const dek = newDek()
   const kek = await deriveKek(password, params)
   const header: Header = {
-    formatVersion: 1,
+    formatVersion: FORMAT_VERSION,
     vaultKind: 2,
     vaultId: randomBytes(16),
     kdfAlg: params.alg,

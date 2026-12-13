@@ -7,6 +7,7 @@ import { openItem, sealItem } from '../crypto/item'
 import { subkeys } from '../crypto/subkeys'
 import { makeVault, sampleHeader, tamper, tmpVaultPath } from './fixtures/build'
 import { openVault } from './open'
+import { FORMAT_VERSION } from './schema'
 import {
   checkHeaderMac,
   closeVault,
@@ -34,6 +35,16 @@ describe('createVault', () => {
     expect(() => createVault(path, sampleHeader(), randomBytes(32))).toThrow(
       expect.objectContaining({ code: 'EXISTS' }),
     )
+  })
+
+  it('throws IO when header.formatVersion disagrees with FORMAT_VERSION instead of overriding', () => {
+    const p = tmpVaultPath()
+    const bad = { ...sampleHeader(), formatVersion: 1 }
+    expect(FORMAT_VERSION).toBe(3)
+    expect(() => createVault(p, bad, randomBytes(32))).toThrow(
+      expect.objectContaining({ code: 'IO' }),
+    )
+    expect(existsSync(p)).toBe(false)
   })
 
   it('writes a header_mac that verifies under the DEK', () => {

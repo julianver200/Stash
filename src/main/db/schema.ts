@@ -1,8 +1,9 @@
-// Format v1 schema and connection settings, byte for byte from ADR 0003 sections 1 and 2.
+// Format v1-v3 schema and connection settings, byte for byte from ADR 0003 sections 1 and 2
+// (SQL schema unchanged in v2 and v3 per ADR 0004 section 1 and ADR 0006).
 import type Database from 'better-sqlite3'
 
-export const FORMAT_VERSION = 1
-export const SUPPORTED_VERSION = 1
+export const FORMAT_VERSION = 3
+export const SUPPORTED_VERSION = 3
 export const APPLICATION_ID = 0x53544153 // "STAS"
 export const MAGIC = 'stash-vault'
 export const SQLITE_SIGNATURE = Buffer.from('SQLite format 3\0', 'latin1')
@@ -47,6 +48,12 @@ export const EXPECTED_SCHEMA_V1: SchemaRow[] = [
   { type: 'table', name: 'items', tbl_name: 'items', sql: ITEMS_DDL },
   { type: 'table', name: 'vault_meta', tbl_name: 'vault_meta', sql: VAULT_META_DDL },
 ]
+
+export const EXPECTED_SCHEMA: Record<number, SchemaRow[]> = {
+  1: EXPECTED_SCHEMA_V1,
+  2: EXPECTED_SCHEMA_V1,
+  3: EXPECTED_SCHEMA_V1,
+}
 
 /** ADR 0003 section 1 pragmas. trusted_schema is always the first statement on a connection. */
 export function applyPragmas(db: Database.Database): void {

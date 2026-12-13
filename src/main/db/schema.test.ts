@@ -2,9 +2,23 @@ import Database from 'better-sqlite3'
 import { statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { makeVault } from './fixtures/build'
-import { APPLICATION_ID, EXPECTED_SCHEMA_V1, FORMAT_VERSION } from './schema'
+import {
+  APPLICATION_ID,
+  EXPECTED_SCHEMA,
+  EXPECTED_SCHEMA_V1,
+  FORMAT_VERSION,
+  SUPPORTED_VERSION,
+} from './schema'
 
-describe('format v1 schema (ADR 0003 sections 1-2)', () => {
+describe('format v3 schema (ADR 0003 sections 1-2, ADR 0004, ADR 0006)', () => {
+  it('pins FORMAT_VERSION and SUPPORTED_VERSION to 3 and maps versions 1..3 in EXPECTED_SCHEMA', () => {
+    expect(FORMAT_VERSION).toBe(3)
+    expect(SUPPORTED_VERSION).toBe(3)
+    expect(EXPECTED_SCHEMA[1]).toEqual(EXPECTED_SCHEMA_V1)
+    expect(EXPECTED_SCHEMA[2]).toEqual(EXPECTED_SCHEMA_V1)
+    expect(EXPECTED_SCHEMA[3]).toEqual(EXPECTED_SCHEMA_V1)
+  })
+
   it('a new vault matches the pinned fingerprint, application_id, and user_version', () => {
     const { path } = makeVault()
     const db = new Database(path, { readonly: true })

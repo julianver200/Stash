@@ -18,10 +18,12 @@ function assertBlob(b: Buffer): void {
 }
 
 /**
- * Creates a new format-v1 file (mode 0600 on POSIX) with the header row and its MAC under the DEK.
+ * Creates a new format-v3 file (mode 0600 on POSIX) with the header row and its MAC under the DEK.
+ * Rejects headers whose formatVersion differs from FORMAT_VERSION instead of overriding silently.
  * Fails with EXISTS rather than overwrite. A failed create removes the partial file.
  */
 export function createVault(path: string, header: Header, dek: Buffer): VaultHandle {
+  if (header.formatVersion !== FORMAT_VERSION) throw new DbError('IO')
   if (existsSync(path)) throw new DbError('EXISTS')
   try {
     closeSync(openSync(path, 'wx', 0o600))
@@ -33,12 +35,12 @@ export function createVault(path: string, header: Header, dek: Buffer): VaultHan
   try {
     db = new Database(path, { fileMustExist: true })
     applyPragmas(db)
-    const h: Header = { ...header, formatVersion: FORMAT_VERSION, sealCount: 0 }
+    const h: Header = { ...header, sealCount: 0 }
     const mac = headerMac(k.header, h)
     const conn = db
     conn.transaction(() => {
       conn.pragma(`application_id = ${APPLICATION_ID}`)
-      conn.pragma(`user_version = ${FORMAT_VERSION}`)
+      conn.pragma(`user_version = ${h.formatVersion}`)
       conn.exec(`${VAULT_META_DDL};\n${ITEMS_DDL};`)
       conn
         .prepare(

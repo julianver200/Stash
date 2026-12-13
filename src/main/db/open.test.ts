@@ -2,9 +2,10 @@ import Database from 'better-sqlite3'
 import { randomBytes } from 'node:crypto'
 import { readFileSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { makeVault, tamper, tmpVaultPath } from './fixtures/build'
+import { buildLegacyVault, makeVault, tamper, tmpVaultPath } from './fixtures/build'
 import { openVault, type OpenMode } from './open'
 import { closeVault } from './repo'
+import { SUPPORTED_VERSION } from './schema'
 
 function codeOf(path: string, mode: OpenMode = 'rw'): string {
   try {
@@ -44,9 +45,28 @@ describe('openVault: ADR 0003 section 7 untrusted-open checks', () => {
     expect(codeOf(p)).toBe('NOT_A_VAULT')
   })
 
+  it('opens valid v1, v2, and v3 vaults and rejects version 0', async () => {
+    for (const version of [1, 2] as const) {
+      const legacy = await buildLegacyVault({ version, password: 'pw' })
+      const h = openVault(legacy.vaultPath, 'rw')
+      expect(h.header.formatVersion).toBe(version)
+      expect(h.db.pragma('user_version', { simple: true })).toBe(version)
+      closeVault(h)
+    }
+
+    const v3 = makeVault()
+    const h3 = openVault(v3.path, 'rw')
+    expect(h3.header.formatVersion).toBe(3)
+    expect(h3.db.pragma('user_version', { simple: true })).toBe(3)
+    closeVault(h3)
+
+    tamper(v3.path, (db) => db.pragma('user_version = 0'))
+    expect(codeOf(v3.path)).toBe('CORRUPT_VAULT')
+  })
+
   it('a newer user_version is NEWER_VERSION, and the file is not modified', () => {
     const { path } = makeVault()
-    tamper(path, (db) => db.pragma('user_version = 2'))
+    tamper(path, (db) => db.pragma(`user_version = ${SUPPORTED_VERSION + 1}`))
     const before = readFileSync(path)
     expect(codeOf(path)).toBe('NEWER_VERSION')
     expect(readFileSync(path).equals(before)).toBe(true)

@@ -8,6 +8,7 @@ import { subkeys, zeroSubkeys } from '../crypto/subkeys'
 import { DbError } from './errors'
 import type { VaultHandle } from './open'
 import { transaction } from './repo'
+import { SUPPORTED_VERSION } from './schema'
 
 /**
  * Rewrites h under newDek with newHeader (its dekWrap and recovery fields already sealed to the
@@ -22,6 +23,13 @@ export function rewriteAll(
   hook?: () => void,
 ): void {
   if (h.mode !== 'rw') throw new DbError('WRONG_STATE')
+  if (
+    !Number.isSafeInteger(newHeader.formatVersion) ||
+    newHeader.formatVersion < 1 ||
+    newHeader.formatVersion > SUPPORTED_VERSION
+  ) {
+    throw new DbError('IO')
+  }
   const vid = h.header.vaultId
   const oldK = subkeys(oldDek, vid)
   const newK = subkeys(newDek, newHeader.vaultId)
@@ -55,11 +63,12 @@ export function rewriteAll(
       const mac = headerMac(newK.header, next)
       h.db
         .prepare(
-          `UPDATE vault_meta SET kdf_alg = ?, kdf_m_kib = ?, kdf_t = ?, kdf_p = ?, kdf_salt = ?,
-             dek_wrap = ?, recovery_pk = ?, recovery_enc = ?, recovery_ct = ?, seal_count = ?,
-             header_mac = ? WHERE singleton = 1`,
+          `UPDATE vault_meta SET format_version = ?, kdf_alg = ?, kdf_m_kib = ?, kdf_t = ?, kdf_p = ?,
+             kdf_salt = ?, dek_wrap = ?, recovery_pk = ?, recovery_enc = ?, recovery_ct = ?,
+             seal_count = ?, header_mac = ? WHERE singleton = 1`,
         )
         .run(
+          next.formatVersion,
           next.kdfAlg,
           next.kdfMKib,
           next.kdfT,
@@ -72,6 +81,7 @@ export function rewriteAll(
           next.sealCount,
           mac,
         )
+      h.db.pragma(`user_version = ${next.formatVersion}`)
       h.header = next
       h.mac = mac
     })

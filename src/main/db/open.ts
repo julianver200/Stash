@@ -10,7 +10,7 @@ import { DbError, toDbError } from './errors'
 import {
   APPLICATION_ID,
   applyPragmas,
-  EXPECTED_SCHEMA_V1,
+  EXPECTED_SCHEMA,
   MAGIC,
   MAX_IMPORT_BYTES,
   SQLITE_SIGNATURE,
@@ -143,11 +143,12 @@ function inspect(db: Database.Database, mode: OpenMode) {
   }
   const version = db.pragma('user_version', { simple: true }) as number
   if (version > SUPPORTED_VERSION) throw new DbError('NEWER_VERSION')
-  if (version < 1) throw new DbError('CORRUPT_VAULT')
+  const expected = version >= 1 ? EXPECTED_SCHEMA[version] : undefined
+  if (!expected) throw new DbError('CORRUPT_VAULT')
   const rows = db
     .prepare('SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY name')
     .all() as SchemaRow[]
-  if (!sameSchema(rows, EXPECTED_SCHEMA_V1)) throw new DbError('CORRUPT_VAULT')
+  if (!sameSchema(rows, expected)) throw new DbError('CORRUPT_VAULT')
   return readValidatedHeader(db, mode, version)
 }
 
