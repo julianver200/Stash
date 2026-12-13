@@ -8,6 +8,7 @@ directories:
 files:
   - out/**
   - package.json
+  - THIRD-PARTY-NOTICES.txt
   - '!**/*.map'
 # Tray icons and the app mark are loaded from process.resourcesPath (src/main/index.ts).
 extraResources:
