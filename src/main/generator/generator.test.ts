@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { generate, CHARSETS } from './generator'
+import { BIP39_ENGLISH } from './bip39-english'
+import { generate, generatePassphrase, CHARSETS, type PassphraseSeparator } from './generator'
 
 describe('password generator (PRD AC-19)', () => {
   it('honours lengths 8 and 128', () => {
@@ -71,8 +72,100 @@ describe('password generator (PRD AC-19)', () => {
 
   it('the source never maps a random byte with %', async () => {
     const { readFileSync } = await import('node:fs')
-    expect(readFileSync('src/main/generator/generator.ts', 'utf8')).not.toMatch(
-      /%\s*(alphabet|charset|n|len)/,
+    const source = readFileSync('src/main/generator/generator.ts', 'utf8')
+    expect(source).not.toMatch(/%\s*(alphabet|charset|n|len|size|BIP39_ENGLISH\.length)/)
+  })
+})
+
+describe('passphrase generator (PRD AC-54)', () => {
+  const wordSet = new Set<string>(BIP39_ENGLISH)
+
+  it('honours word count bounds 4 and 12', () => {
+    for (const words of [4, 12]) {
+      const phrase = generatePassphrase(words, '-', false)
+      const parts = phrase.split('-')
+      expect(parts).toHaveLength(words)
+      for (const word of parts) expect(wordSet.has(word)).toBe(true)
+
+      const viaGenerate = generate({
+        format: 'passphrase',
+        words,
+        separator: '-',
+        capitalize: false,
+      })
+      const genParts = viaGenerate.split('-')
+      expect(genParts).toHaveLength(words)
+      for (const word of genParts) expect(wordSet.has(word)).toBe(true)
+    }
+  })
+
+  it.each([3, 13, 0, -1, 4.5, Number.NaN])(
+    'rejects out-of-range or non-integer word count %s with INVALID_INPUT',
+    (words) => {
+      expect(() => generatePassphrase(words, '-', false)).toThrow(
+        expect.objectContaining({ code: 'INVALID_INPUT' }),
+      )
+      expect(() =>
+        generate({ format: 'passphrase', words, separator: '-', capitalize: false }),
+      ).toThrow(expect.objectContaining({ code: 'INVALID_INPUT' }))
+    },
+  )
+
+  it.each(['/', '', '--', '\n'])('rejects invalid separator %j with INVALID_INPUT', (sep) => {
+    expect(() => generatePassphrase(7, sep as PassphraseSeparator, false)).toThrow(
+      expect.objectContaining({ code: 'INVALID_INPUT' }),
     )
+    expect(() =>
+      generate({
+        format: 'passphrase',
+        words: 7,
+        separator: sep as PassphraseSeparator,
+        capitalize: false,
+      }),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_INPUT' }))
+  })
+
+  it.each(['-', ' ', '.', '_'] as const)('joins words with separator %j', (separator) => {
+    const phrase = generatePassphrase(7, separator, false)
+    const parts = phrase.split(separator)
+    expect(parts).toHaveLength(7)
+    for (const word of parts) {
+      expect(word).toMatch(/^[a-z]{3,8}$/)
+      expect(wordSet.has(word)).toBe(true)
+    }
+  })
+
+  it('capitalizes each word only when capitalize is true', () => {
+    const lower = generatePassphrase(7, '-', false).split('-')
+    for (const word of lower) {
+      expect(word).toMatch(/^[a-z]{3,8}$/)
+      expect(wordSet.has(word)).toBe(true)
+    }
+
+    const capitalized = generatePassphrase(7, '-', true).split('-')
+    expect(capitalized).toHaveLength(7)
+    for (const word of capitalized) {
+      expect(word).toMatch(/^[A-Z][a-z]{2,7}$/)
+      expect(wordSet.has(word.toLowerCase())).toBe(true)
+    }
+  })
+
+  it('draws uniformly across all 2,048 BIP-39 words', () => {
+    const counts = new Map<string, number>()
+    const draws = 2048 * 20 // expected 20 per word across 2048 words
+    let total = 0
+    while (total < draws) {
+      for (const word of generatePassphrase(12, '-', false).split('-')) {
+        counts.set(word, (counts.get(word) ?? 0) + 1)
+        total++
+      }
+    }
+    const expected = total / BIP39_ENGLISH.length
+    let chi = 0
+    for (const word of BIP39_ENGLISH) {
+      chi += ((counts.get(word) ?? 0) - expected) ** 2 / expected
+    }
+    // 2047 degrees of freedom: mean = 2047, std dev ≈ 64; 2450 is > 6 sigma above mean.
+    expect(chi).toBeLessThan(2450)
   })
 })
