@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Copy,
   FileText,
   Filter,
   FilterX,
@@ -15,8 +16,17 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuGroup,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
+import { DuplicateEnvDialog } from './DuplicateEnvDialog'
+import type { Meta } from '../../../shared/ipc/meta'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -87,6 +97,7 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
   const s = useVaultStore()
   const rows = useRows()
   const listRef = useRef<HTMLDivElement>(null)
+  const [dupEnv, setDupEnv] = useState<Meta | null>(null)
   const q = s.q.trim()
   const project = s.items.find((m) => m.id === s.projectId)
   const title = q
@@ -407,23 +418,73 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
               aria-activedescendant={ad}
               onKeyDown={onListKey}
             >
-              {rows.map((r) => (
-                <EntryRow
-                  key={r.rid}
-                  row={r}
-                  selected={r.rid === s.sel}
-                  projectName={projectName(r.meta.projectId)}
-                  inProject={!q && s.view === 'project'}
-                  onSelect={() => s.setSel(r.rid)}
-                  onOpen={() => s.open(r.rid)}
-                  onPrimary={() => onPrimary(r)}
-                  onReveal={() => reveal(r)}
-                />
-              ))}
+              {rows.map((r) => {
+                const entryRow = (
+                  <EntryRow
+                    row={r}
+                    selected={r.rid === s.sel}
+                    projectName={projectName(r.meta.projectId)}
+                    inProject={!q && s.view === 'project'}
+                    onSelect={() => s.setSel(r.rid)}
+                    onOpen={() => s.open(r.rid)}
+                    onPrimary={() => onPrimary(r)}
+                    onReveal={() => reveal(r)}
+                  />
+                )
+                if (r.meta.voidUntil) {
+                  return (
+                    <div key={r.rid} role="none" className="contents">
+                      {entryRow}
+                    </div>
+                  )
+                }
+                const dupLabel = r.meta.kind === 'environment' ? 'Duplicate…' : 'Duplicate'
+                return (
+                  <ContextMenu key={r.rid}>
+                    <ContextMenuTrigger role="none" className="contents">
+                      {entryRow}
+                    </ContextMenuTrigger>
+                    <ContextMenuContent>
+                      <ContextMenuGroup>
+                        {r.meta.damaged ? (
+                          <ContextMenuItem disabled aria-describedby={`dmg-dup-${r.rid}`}>
+                            <Copy aria-hidden="true" />
+                            <span className="flex flex-col">
+                              <span>{dupLabel}</span>
+                              <span
+                                id={`dmg-dup-${r.rid}`}
+                                className="text-meta text-muted-foreground"
+                              >
+                                This entry is damaged
+                              </span>
+                            </span>
+                          </ContextMenuItem>
+                        ) : (
+                          <ContextMenuItem
+                            onSelect={() => {
+                              if (r.meta.kind === 'environment') setDupEnv(r.meta)
+                              else void s.duplicateEntry(r.meta.id)
+                            }}
+                          >
+                            <Copy aria-hidden="true" />
+                            {dupLabel}
+                          </ContextMenuItem>
+                        )}
+                      </ContextMenuGroup>
+                    </ContextMenuContent>
+                  </ContextMenu>
+                )
+              })}
             </div>
           </>
         )}
       </div>
+      <DuplicateEnvDialog
+        env={dupEnv}
+        open={Boolean(dupEnv)}
+        onClose={() => setDupEnv(null)}
+        onDone={(newId) => s.open(newId)}
+      />
       <span className="sr" id="lbHint">
         Enter copies a login's password or a key's value, and opens an environment or a note. Space
         reveals a hidden value. Right arrow opens the entry.

@@ -19,6 +19,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { Calendar, CircleAlert, Eye, EyeOff, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { returnFocus } from '../lib/focus'
 import { FormError } from './FormError'
 import {
@@ -44,8 +46,10 @@ import { Progress } from '@/components/ui/progress'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { Meta } from '../../../shared/ipc/meta'
 import { api } from '../lib/api'
-import { fdate, rel, unit } from '../lib/format'
+import { expiryLabel, fdate, rel, unit, type ExpiryBadge } from '../lib/format'
+import { errorCopy } from '../lib/useSubmit'
 import { useVaultStore } from '../stores/useVaultStore'
+import { DuplicateEnvDialog } from './DuplicateEnvDialog'
 import { DiffTab, MoveKeyDialog, NotesTab } from './EnvTabs'
 import { EmptyState } from './EmptyState'
 import { EnvTag } from './EnvTag'
@@ -116,6 +120,23 @@ export function DetailPane({ backLabel }: { backLabel: string }) {
           <Crumbs />
           <div className="dh">
             <h1>{m.title}</h1>
+            <div className="acts">
+              <DeleteMenu
+                id={m.id}
+                what={m.title ?? 'Entry'}
+                kind="entry"
+                items={
+                  <DropdownMenuItem disabled aria-describedby="dmg-dup-detail">
+                    <span className="flex flex-col">
+                      <span>{m.kind === 'environment' ? 'Duplicate…' : 'Duplicate'}</span>
+                      <span id="dmg-dup-detail" className="text-meta text-muted-foreground">
+                        This entry is damaged
+                      </span>
+                    </span>
+                  </DropdownMenuItem>
+                }
+              />
+            </div>
           </div>
         </div>
         <div className="body">
@@ -137,13 +158,38 @@ export function DetailPane({ backLabel }: { backLabel: string }) {
   return <NoteDetail key={m.id} m={m} project={project} />
 }
 
+function DetailExpiryBadge({ badge }: { badge: ExpiryBadge }) {
+  const Icon =
+    badge.tone === 'danger' ? CircleAlert : badge.tone === 'warn' ? TriangleAlert : Calendar
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-sm border px-1.5 py-0.5 text-meta leading-none whitespace-nowrap',
+        badge.tone === 'danger' && 'border-destructive bg-(--color-danger-fill) text-destructive',
+        badge.tone === 'warn' &&
+          'border-(--color-warning) bg-(--color-warning-fill) text-foreground [&_svg]:text-(--color-warning)',
+        badge.tone === 'muted' && 'border-input bg-background text-muted-foreground',
+      )}
+    >
+      <Icon className="size-3 shrink-0" aria-hidden="true" />
+      <span>{badge.text}</span>
+    </span>
+  )
+}
+
 function DetailMeta({ m, extra }: { m: Meta; extra?: React.ReactNode }) {
+  const loginExpiry = m.kind === 'login' ? expiryLabel(m.expiresAt) : null
   return (
     <div className="dmeta">
       <p>
         Created {fdate(m.createdAt)} · Edited {rel(m.updatedAt)} ·{' '}
         {m.lastCopiedAt ? `Last copied ${rel(m.lastCopiedAt)}` : 'Never copied'}
       </p>
+      {loginExpiry ? (
+        <p className="flex items-center gap-1.5">
+          <DetailExpiryBadge badge={loginExpiry} />
+        </p>
+      ) : null}
       {Object.entries(m.rotated ?? {}).map(([k, d]) => (
         <p key={k}>
           <span className="mono">{k}</span> rotated {fdate(d)}
@@ -154,26 +200,397 @@ function DetailMeta({ m, extra }: { m: Meta; extra?: React.ReactNode }) {
   )
 }
 
-function History({ m }: { m: Meta }) {
+interface HistoryTarget {
+  rowKey: string
+  field: 'password' | 'totp' | 'value'
+  key?: string
+  index: number
+  label: string
+  replacedAt: string
+}
+
+function HistoryValueRow({
+  target,
+  shown,
+  copied,
+  busy,
+  onReveal,
+  onCopy,
+  onRestore,
+  onDelete,
+}: {
+  target: HistoryTarget
+  shown: { value: string; left: number } | null
+  copied: boolean
+  busy: boolean
+  onReveal: () => void
+  onCopy: () => void
+  onRestore: () => void
+  onDelete: () => void
+}) {
+  const isRevealed = Boolean(shown)
   return (
-    <dl className="history">
-      <dt>Created</dt>
-      <dd>{fdate(m.createdAt)}</dd>
-      <dt>Edited</dt>
-      <dd>{fdate(m.updatedAt)}</dd>
-      {m.kind !== 'note' ? (
-        <>
-          <dt>Last copied</dt>
-          <dd>{m.lastCopiedAt ? fdate(m.lastCopiedAt) : 'Never copied'}</dd>
-        </>
-      ) : null}
-      {Object.entries(m.rotated ?? {}).map(([k, d]) => (
-        <div key={k} className="hrow">
-          <dt className="mono">{k}</dt>
-          <dd>Rotated {fdate(d)}</dd>
+    <li className="hist-row">
+      <span className="meta mono" title={target.replacedAt}>
+        {fdate(target.replacedAt)}
+      </span>
+      <div className="vgrp">
+        <div className="vcw">
+          <span className={`frost${isRevealed ? ' open' : ''}`} aria-hidden="true">
+            <span className="wipe">{shown ? <span>{shown.value}</span> : null}</span>
+          </span>
+          <span className="sr">
+            {shown ? `Value shown: ${shown.value}` : `Hidden previous ${target.label}`}
+          </span>
         </div>
-      ))}
-    </dl>
+        {shown ? (
+          <span className="cdn" aria-hidden="true">
+            hides in <Figure value={shown.left} /> s
+          </span>
+        ) : null}
+      </div>
+      <div className="hist-acts">
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onReveal}>
+          {isRevealed ? (
+            <EyeOff data-icon="inline-start" aria-hidden="true" />
+          ) : (
+            <Eye data-icon="inline-start" aria-hidden="true" />
+          )}
+          {isRevealed ? 'Hide' : 'Reveal'}
+        </Button>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCopy}>
+          {copied ? (
+            <Check data-icon="inline-start" aria-hidden="true" />
+          ) : (
+            <Copy data-icon="inline-start" aria-hidden="true" />
+          )}
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={onRestore}>
+          <RotateCcw data-icon="inline-start" aria-hidden="true" />
+          Restore
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          aria-label={`Delete archived ${target.label} from ${fdate(target.replacedAt)}`}
+          onClick={onDelete}
+        >
+          <Trash2 aria-hidden="true" />
+        </Button>
+      </div>
+    </li>
+  )
+}
+
+function History({ m }: { m: Meta }) {
+  const s = useVaultStore()
+  const [rev, setRev] = useState<{ rowKey: string; value: string; left: number } | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [busyRow, setBusyRow] = useState<string | null>(null)
+  const [askClear, setAskClear] = useState(false)
+  const clearBtnRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    setRev(null)
+    setErr(null)
+  }, [m.id, m.updatedAt])
+
+  useEffect(() => {
+    if (!rev) return
+    const id = window.setInterval(() => {
+      setRev((cur) => {
+        if (!cur) return null
+        if (cur.left <= 1) return null
+        return { ...cur, left: cur.left - 1 }
+      })
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [rev])
+
+  async function revealPast(t: HistoryTarget) {
+    if (rev?.rowKey === t.rowKey) {
+      setRev(null)
+      return
+    }
+    setErr(null)
+    const r = await api.entryReveal({
+      id: m.id,
+      field: t.field,
+      ...(t.key ? { key: t.key } : {}),
+      historyIndex: t.index,
+    })
+    if (!r.ok) {
+      setErr(errorCopy(r.code))
+      return
+    }
+    setRev({ rowKey: t.rowKey, value: r.data.value, left: r.data.hidesInSeconds })
+  }
+
+  async function copyPast(t: HistoryTarget) {
+    setErr(null)
+    const r = await api.entryCopy({
+      id: m.id,
+      field: t.field,
+      ...(t.key ? { key: t.key } : {}),
+      historyIndex: t.index,
+    })
+    if (!r.ok) {
+      setErr(errorCopy(r.code))
+      return
+    }
+    const tag = `hist:${t.rowKey}`
+    useVaultStore.setState({ clipLeft: r.data.clearsInSeconds, copied: tag })
+    announce(`${t.label} copied. Clipboard clears in ${r.data.clearsInSeconds} seconds.`)
+    window.setTimeout(() => {
+      if (useVaultStore.getState().copied === tag) useVaultStore.setState({ copied: null })
+    }, 1800)
+  }
+
+  async function restorePast(t: HistoryTarget) {
+    setErr(null)
+    setBusyRow(t.rowKey)
+    const r = await s.restoreHistory({
+      id: m.id,
+      field: t.field,
+      ...(t.key ? { key: t.key } : {}),
+      index: t.index,
+    })
+    setBusyRow(null)
+    if (!r.ok) {
+      setErr(errorCopy(r.code))
+      return
+    }
+    setRev(null)
+    announce(`${t.label} restored.`)
+  }
+
+  async function deleteOne(t: HistoryTarget) {
+    setErr(null)
+    setBusyRow(t.rowKey)
+    const r = await s.deleteHistory({
+      id: m.id,
+      field: t.field,
+      ...(t.key ? { key: t.key } : {}),
+      index: t.index,
+    })
+    setBusyRow(null)
+    if (!r.ok) {
+      setErr(errorCopy(r.code))
+      return
+    }
+    if (rev?.rowKey === t.rowKey) setRev(null)
+    announce('History item removed.')
+  }
+
+  async function clearAll() {
+    setErr(null)
+    setBusyRow('__all__')
+    const r = await s.deleteHistory({ id: m.id })
+    setBusyRow(null)
+    setAskClear(false)
+    if (!r.ok) {
+      setErr(errorCopy(r.code))
+      return
+    }
+    setRev(null)
+    announce('Entry history cleared.')
+  }
+
+  const loginHist =
+    m.kind === 'login'
+      ? (m.historyAt as { password?: string[]; totp?: string[] } | undefined)
+      : undefined
+  const envHist =
+    m.kind === 'environment' ? ((m.historyAt as Record<string, string[]> | undefined) ?? {}) : {}
+  const liveKeys = new Set(m.keys ?? [])
+  const activeKeyHistory = Object.entries(envHist).filter(
+    ([k, list]) => liveKeys.has(k) && list.length > 0,
+  )
+  const removedKeyHistory = Object.entries(envHist).filter(
+    ([k, list]) => !liveKeys.has(k) && list.length > 0,
+  )
+  const hasPastValues =
+    (loginHist?.password?.length ?? 0) > 0 ||
+    (loginHist?.totp?.length ?? 0) > 0 ||
+    activeKeyHistory.length > 0 ||
+    removedKeyHistory.length > 0
+
+  const renderGroup = (heading: string, targets: HistoryTarget[], monoHeading = false) => (
+    <div className="hist-group" key={heading}>
+      <span className={monoHeading ? 'hist-label mono' : 'hist-label'}>{heading}</span>
+      <ul className="hist-list">
+        {targets.map((t) => (
+          <HistoryValueRow
+            key={t.rowKey}
+            target={t}
+            shown={rev?.rowKey === t.rowKey ? { value: rev.value, left: rev.left } : null}
+            copied={s.copied === `hist:${t.rowKey}`}
+            busy={busyRow !== null}
+            onReveal={() => void revealPast(t)}
+            onCopy={() => void copyPast(t)}
+            onRestore={() => void restorePast(t)}
+            onDelete={() => void deleteOne(t)}
+          />
+        ))}
+      </ul>
+    </div>
+  )
+
+  return (
+    <div className="flex flex-col gap-2">
+      <dl className="history">
+        <dt>Created</dt>
+        <dd>{fdate(m.createdAt)}</dd>
+        <dt>Edited</dt>
+        <dd>{fdate(m.updatedAt)}</dd>
+        {m.kind !== 'note' ? (
+          <>
+            <dt>Last copied</dt>
+            <dd>{m.lastCopiedAt ? fdate(m.lastCopiedAt) : 'Never copied'}</dd>
+          </>
+        ) : null}
+        {m.kind === 'login' && m.expiresAt ? (
+          <>
+            <dt>Expires</dt>
+            <dd>{expiryLabel(m.expiresAt)?.text ?? fdate(m.expiresAt)}</dd>
+          </>
+        ) : null}
+        {Object.entries(m.rotated ?? {}).map(([k, d]) => (
+          <div key={`rot-${k}`} className="hrow">
+            <dt className="mono">{k}</dt>
+            <dd>Rotated {fdate(d)}</dd>
+          </div>
+        ))}
+        {m.kind === 'environment'
+          ? Object.entries(m.expires ?? {}).map(([k, d]) => (
+              <div key={`exp-${k}`} className="hrow">
+                <dt className="mono">{k}</dt>
+                <dd>{expiryLabel(d)?.text ?? fdate(d)}</dd>
+              </div>
+            ))
+          : null}
+      </dl>
+
+      {m.kind !== 'note' ? (
+        <section className="hist-sec" aria-label="Previous values">
+          <div className="hist-head">
+            <h2>Previous values</h2>
+            {hasPastValues ? (
+              <Button
+                ref={clearBtnRef}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busyRow !== null}
+                onClick={() => setAskClear(true)}
+              >
+                Clear history
+              </Button>
+            ) : null}
+          </div>
+          <FormError message={err} />
+          {!hasPastValues ? (
+            <p className="meta">No previous values saved yet.</p>
+          ) : (
+            <>
+              {loginHist?.password?.length
+                ? renderGroup(
+                    'Previous passwords',
+                    loginHist.password.map((replacedAt, index) => ({
+                      rowKey: `pw:${index}`,
+                      field: 'password',
+                      index,
+                      label: 'password',
+                      replacedAt,
+                    })),
+                  )
+                : null}
+              {loginHist?.totp?.length
+                ? renderGroup(
+                    'Previous 2FA secrets',
+                    loginHist.totp.map((replacedAt, index) => ({
+                      rowKey: `totp:${index}`,
+                      field: 'totp',
+                      index,
+                      label: '2FA secret',
+                      replacedAt,
+                    })),
+                  )
+                : null}
+              {activeKeyHistory.map(([k, list]) =>
+                renderGroup(
+                  k,
+                  list.map((replacedAt, index) => ({
+                    rowKey: `k:${k}:${index}`,
+                    field: 'value',
+                    key: k,
+                    index,
+                    label: k,
+                    replacedAt,
+                  })),
+                  true,
+                ),
+              )}
+              {removedKeyHistory.length ? (
+                <div className="hist-sec">
+                  <h3 className="hist-subhead">Removed KEYs</h3>
+                  {removedKeyHistory.map(([k, list]) =>
+                    renderGroup(
+                      k,
+                      list.map((replacedAt, index) => ({
+                        rowKey: `rem:${k}:${index}`,
+                        field: 'value',
+                        key: k,
+                        index,
+                        label: k,
+                        replacedAt,
+                      })),
+                      true,
+                    ),
+                  )}
+                </div>
+              ) : null}
+            </>
+          )}
+          <AlertDialog
+            open={askClear}
+            onOpenChange={(o) => busyRow !== '__all__' && setAskClear(o)}
+          >
+            <AlertDialogContent
+              onCloseAutoFocus={(e) => {
+                e.preventDefault()
+                clearBtnRef.current?.focus()
+              }}
+            >
+              <AlertDialogHeader>
+                <AlertDialogTitle tone="danger">Clear history?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Backups keep old values until they age out.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel autoFocus disabled={busyRow === '__all__'}>
+                  Cancel
+                </AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  disabled={busyRow === '__all__'}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    void clearAll()
+                  }}
+                >
+                  {busyRow === '__all__' ? 'Clearing…' : 'Clear history'}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </section>
+      ) : null}
+    </div>
   )
 }
 
@@ -181,6 +598,7 @@ function EnvDetail({ m, project, openedKey }: { m: Meta; project?: Meta; openedK
   const s = useVaultStore()
   const [moving, setMoving] = useState<string | null>(null)
   const [askDelete, setAskDelete] = useState(false)
+  const [askDup, setAskDup] = useState(false)
   const moreRef = useRef<HTMLButtonElement>(null)
   const label = `${project?.name ?? ''} · ${m.name ?? ''}`
   const copied = s.copied === `hdr:${m.id}`
@@ -235,6 +653,10 @@ function EnvDetail({ m, project, openedKey }: { m: Meta; project?: Meta; openedK
                       <ArrowLeftRight aria-hidden="true" />
                       Compare…
                     </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setAskDup(true)}>
+                      <Copy aria-hidden="true" />
+                      Duplicate…
+                    </DropdownMenuItem>
                   </DropdownMenuGroup>
                   <DropdownMenuSeparator />
                   <DropdownMenuGroup>
@@ -283,45 +705,49 @@ function EnvDetail({ m, project, openedKey }: { m: Meta; project?: Meta; openedK
               </Button>
             </EmptyState>
           ) : (
-            (m.keys ?? []).map((k) => (
-              <div className="kv" key={k}>
-                <span className="kn">
-                  <span className="k" title={k}>
-                    {k}
-                  </span>
-                  {m.rotated?.[k] ? (
-                    <span className="stamp st-rot" title={`Rotated ${fdate(m.rotated[k])}`}>
-                      Rotated
+            (m.keys ?? []).map((k) => {
+              const keyExp = expiryLabel(m.expires?.[k])
+              return (
+                <div className="kv" key={k}>
+                  <span className="kn">
+                    <span className="k" title={k}>
+                      {k}
                     </span>
-                  ) : null}
-                </span>
-                <ValueCell
-                  id={m.id}
-                  field="value"
-                  keyName={k}
-                  name={`Copy ${k}`}
-                  secret
-                  copiedWhat={`${k} copied`}
-                />
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="quiet"
-                      size="icon-sm"
-                      className="kmore"
-                      aria-label={`More for ${k}`}
-                    >
-                      <MoreHorizontal aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent>
-                    <DropdownMenuGroup>
-                      <DropdownMenuItem onSelect={() => setMoving(k)}>Move to…</DropdownMenuItem>
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            ))
+                    {m.rotated?.[k] ? (
+                      <span className="stamp st-rot" title={`Rotated ${fdate(m.rotated[k])}`}>
+                        Rotated
+                      </span>
+                    ) : null}
+                    {keyExp ? <DetailExpiryBadge badge={keyExp} /> : null}
+                  </span>
+                  <ValueCell
+                    id={m.id}
+                    field="value"
+                    keyName={k}
+                    name={`Copy ${k}`}
+                    secret
+                    copiedWhat={`${k} copied`}
+                  />
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="quiet"
+                        size="icon-sm"
+                        className="kmore"
+                        aria-label={`More for ${k}`}
+                      >
+                        <MoreHorizontal aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent>
+                      <DropdownMenuGroup>
+                        <DropdownMenuItem onSelect={() => setMoving(k)}>Move to…</DropdownMenuItem>
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )
+            })
           )}
           <DetailMeta
             m={m}
@@ -358,6 +784,12 @@ function EnvDetail({ m, project, openedKey }: { m: Meta; project?: Meta; openedK
         </TabsContent>
       </Tabs>
       <MoveKeyDialog env={m} keyName={moving} onClose={() => setMoving(null)} />
+      <DuplicateEnvDialog
+        env={m}
+        open={askDup}
+        onClose={() => setAskDup(false)}
+        onDone={(newId) => s.open(newId)}
+      />
       <DeleteEnvConfirm
         env={m}
         label={label}
@@ -389,12 +821,18 @@ function LoginDetail({ m }: { m: Meta }) {
                 what={m.title ?? 'Login'}
                 kind="entry"
                 items={
-                  compact ? (
-                    <DropdownMenuItem onSelect={edit}>
-                      <Pencil aria-hidden="true" />
-                      Edit
+                  <>
+                    {compact ? (
+                      <DropdownMenuItem onSelect={edit}>
+                        <Pencil aria-hidden="true" />
+                        Edit
+                      </DropdownMenuItem>
+                    ) : null}
+                    <DropdownMenuItem onSelect={() => void s.duplicateEntry(m.id)}>
+                      <Copy aria-hidden="true" />
+                      Duplicate
                     </DropdownMenuItem>
-                  ) : null
+                  </>
                 }
               />
               {compact ? null : (
@@ -464,6 +902,21 @@ function LoginDetail({ m }: { m: Meta }) {
                 plain={m.url}
                 copiedWhat="URL copied"
               />
+            </div>
+          ) : null}
+          {m.expiresAt ? (
+            <div className="field">
+              <span className="fl">Expires</span>
+              <div className="flex items-center">
+                {(() => {
+                  const badge = expiryLabel(m.expiresAt)
+                  return badge ? (
+                    <DetailExpiryBadge badge={badge} />
+                  ) : (
+                    <span className="meta">{fdate(m.expiresAt)}</span>
+                  )
+                })()}
+              </div>
             </div>
           ) : null}
           <DetailMeta m={m} />
@@ -539,7 +992,17 @@ function NoteDetail({ m, project }: { m: Meta; project?: Meta }) {
             <KindMark kind="note" tag />
             <h1 title={m.title}>{m.title}</h1>
             <div className="acts">
-              <DeleteMenu id={m.id} what={m.title ?? 'Note'} kind="entry" />
+              <DeleteMenu
+                id={m.id}
+                what={m.title ?? 'Note'}
+                kind="entry"
+                items={
+                  <DropdownMenuItem onSelect={() => void s.duplicateEntry(m.id)}>
+                    <Copy aria-hidden="true" />
+                    Duplicate
+                  </DropdownMenuItem>
+                }
+              />
               <Button onClick={() => s.startEdit({ kind: 'note', id: m.id })}>
                 <Pencil aria-hidden="true" />
                 Edit

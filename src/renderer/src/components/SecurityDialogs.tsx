@@ -5,6 +5,7 @@ import { announce, api } from '../lib/api'
 import { useVaultStore } from '../stores/useVaultStore'
 import { fdate, plural } from '../lib/format'
 import { CodeSteps, confirmError } from './CodeSteps'
+import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import {
   Dialog,
@@ -292,7 +293,7 @@ function NewCode({ onClose }: { onClose: () => void }) {
   )
 }
 
-type Backup = { index: number; createdAt: string; verified: boolean }
+type Backup = { index: number; createdAt: string; verified: boolean; preUpgrade?: boolean }
 
 function Backups({ onClose }: { onClose: () => void }) {
   // null while loading; 'error' when the list call fails (never shown as "no backups").
@@ -308,7 +309,9 @@ function Backups({ onClose }: { onClose: () => void }) {
     if (!ask) return
     // A slow restore releases the alert (it can be closed) and still finishes; only a skipped
     // second click returns undefined.
-    const r = await run(() => api.backupRestore({ index: ask.index }))
+    const r = await run(() =>
+      api.backupRestore(ask.preUpgrade ? { preUpgrade: true } : { index: ask.index }),
+    )
     if (!r) return
     setAskOpen(false)
     // Success locks Stash, which closes this dialog; a failure is said in the Backups dialog.
@@ -354,19 +357,22 @@ function Backups({ onClose }: { onClose: () => void }) {
     body = (
       <ul className="blist" aria-label="Backups">
         {list.map((b) => (
-          <li key={b.index}>
+          <li key={b.preUpgrade ? 'pre-upgrade' : b.index}>
             <span className="mono">{fdate(b.createdAt)}</span>
-            {b.verified ? (
-              <span className="flex items-center gap-1.5 text-meta text-(color:--color-success)">
-                <StateIcon tone="ok" />
-                Verified
-              </span>
-            ) : (
-              <span className="flex items-center gap-1.5 text-meta text-(color:--color-warning)">
-                <StateIcon tone="warn" />
-                Not verified
-              </span>
-            )}
+            <span className="flex flex-wrap items-center gap-2">
+              {b.verified ? (
+                <span className="flex items-center gap-1.5 text-meta text-(color:--color-success)">
+                  <StateIcon tone="ok" />
+                  Verified
+                </span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-meta text-(color:--color-warning)">
+                  <StateIcon tone="warn" />
+                  Not verified
+                </span>
+              )}
+              {b.preUpgrade ? <Badge variant="outline">Before upgrade</Badge> : null}
+            </span>
             <Button
               size="sm"
               variant="outline"
@@ -416,7 +422,9 @@ function Backups({ onClose }: { onClose: () => void }) {
         >
           <AlertDialogHeader>
             <AlertDialogTitle tone="warn">
-              Restore the backup from {ask ? fdate(ask.createdAt) : ''}?
+              {ask?.preUpgrade
+                ? `Restore the before-upgrade backup from ${fdate(ask.createdAt)}?`
+                : `Restore the backup from ${ask ? fdate(ask.createdAt) : ''}?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               Stash keeps a copy of your current vault, then locks. Unlock with your current master

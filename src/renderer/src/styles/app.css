@@ -1557,6 +1557,8 @@ kbd svg.i {
   max-width: 520px;
   margin-left: 16px;
   color: var(--color-ink-muted);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 .lfilter .kcs {
   display: flex;
@@ -1643,7 +1645,7 @@ kbd svg.i {
   height: 56px;
   flex: none;
   display: grid;
-  grid-template-columns: minmax(200px, 400px) minmax(max-content, 1fr);
+  grid-template-columns: minmax(200px, 520px) minmax(max-content, 1fr);
   align-items: center;
   gap: 16px;
   padding: 0 32px;
@@ -1976,4 +1978,64 @@ main.editor .prose {
 .formerr:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+}
+
+/* Detail History tab sections: past values (frost strips + Reveal/Copy/Restore/Delete) and Removed KEYs */
+.hist-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 20px;
+  margin-top: 16px;
+  border-top: 1px solid var(--color-ground-line);
+}
+.hist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hist-head h2,
+.hist-subhead {
+  margin: 0;
+  font-size: var(--text-data);
+  font-weight: 700;
+  color: var(--color-ink);
+}
+.hist-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+}
+.hist-label {
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+.hist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hist-row {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-ground-line);
+}
+.hist-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+@media (max-width: 1179px) {
+  .hist-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

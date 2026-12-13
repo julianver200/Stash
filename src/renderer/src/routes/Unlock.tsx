@@ -24,6 +24,7 @@ export function Unlock() {
   const [slow, setSlow] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const [recovering, setRecovering] = useState(false)
+  const [migrationFailed, setMigrationFailed] = useState(false)
 
   useEffect(() => {
     if (wait <= 0) return
@@ -73,7 +74,7 @@ export function Unlock() {
         show('newer')
         break
       case 'MIGRATION_FAILED':
-        setErr("Stash couldn't update this vault. Nothing was changed.")
+        setMigrationFailed(true)
         break
       case 'BUSY':
         // Another vault call is still running; nothing failed, so say so without an error (#29).
@@ -85,6 +86,35 @@ export function Unlock() {
   }
 
   if (recovering) return <Recovery onBack={() => setRecovering(false)} />
+
+  if (migrationFailed) {
+    return (
+      <LockShell
+        sideTitle="Upgrade failed"
+        sideCopy="Stash left your vault file untouched. Nothing was changed."
+      >
+        <div className="lockform">
+          <h1>This vault couldn't be upgraded.</h1>
+          <div className="notice" role="alert">
+            <AlertTriangle className="i" aria-hidden="true" />
+            <span>
+              Stash couldn&apos;t upgrade this vault. Nothing was changed. Your previous version of
+              Stash can still open it.
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="default"
+            size="lg"
+            className="w-full lock-submit"
+            onClick={() => void api.appQuit({})}
+          >
+            Quit
+          </Button>
+        </div>
+      </LockShell>
+    )
+  }
 
   // Any running delay shows its countdown, whether it came from BACKOFF or after a wrong password.
   const backoff = wait > 0
@@ -136,6 +166,11 @@ export function Unlock() {
             <CornerDownLeft className="size-3.5" />
           </span>
         </Button>
+        {slow ? (
+          <p className="meta" role="status">
+            Upgrading vault…
+          </p>
+        ) : null}
         <div className="lock-foot">
           {has('vaultUnlockRecovery') ? (
             <button type="button" className="link" onClick={() => setRecovering(true)}>

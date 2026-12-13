@@ -4,22 +4,30 @@
 import { AlertTriangle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { LockShell } from '../components/LockShell'
+import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { api } from '../lib/api'
 import { fdate } from '../lib/format'
 import { useAppStore } from '../stores/useAppStore'
 
+type BackupItem = {
+  index: number
+  createdAt: string
+  verified: boolean
+  preUpgrade?: boolean
+}
+
 export function Damaged() {
   const refresh = useAppStore((s) => s.refresh)
-  const [backups, setBackups] = useState<{ index: number; createdAt: string }[] | null>(null)
-  const [ask, setAsk] = useState<number | null>(null)
+  const [backups, setBackups] = useState<BackupItem[] | null>(null)
+  const [ask, setAsk] = useState<BackupItem | null>(null)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
     void api.backupList({}).then((r) => setBackups(r.ok ? r.data.backups : []))
   }, [])
 
-  async function restore(index: number) {
-    const r = await api.backupRestore({ index })
+  async function restore(b: BackupItem) {
+    const r = await api.backupRestore(b.preUpgrade ? { preUpgrade: true } : { index: b.index })
     if (!r.ok) return setErr("That backup couldn't be restored. Try another.")
     await refresh()
   }
@@ -38,26 +46,34 @@ export function Damaged() {
               <span>Stash didn't try to unlock it. Restore a backup to keep going.</span>
             </div>
             <ul className="blist" aria-label="Backups">
-              {backups.map((b) => (
-                <li key={b.index}>
-                  <span className="mono">{fdate(b.createdAt)}</span>
-                  <span className="meta">{new Date(b.createdAt).toLocaleTimeString()}</span>
-                  {ask === b.index ? (
-                    <span className="row">
-                      <Button size="sm" variant="ghost" onClick={() => setAsk(null)}>
-                        Cancel
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => void restore(b.index)}>
-                        Restore
-                      </Button>
+              {backups.map((b) => {
+                const selected = ask
+                  ? Boolean(ask.preUpgrade) === Boolean(b.preUpgrade) && ask.index === b.index
+                  : false
+                return (
+                  <li key={b.preUpgrade ? 'pre-upgrade' : b.index}>
+                    <span className="mono">{fdate(b.createdAt)}</span>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="meta">{new Date(b.createdAt).toLocaleTimeString()}</span>
+                      {b.preUpgrade ? <Badge variant="outline">Before upgrade</Badge> : null}
                     </span>
-                  ) : (
-                    <Button size="sm" onClick={() => setAsk(b.index)}>
-                      Restore a backup
-                    </Button>
-                  )}
-                </li>
-              ))}
+                    {selected ? (
+                      <span className="row">
+                        <Button size="sm" variant="ghost" onClick={() => setAsk(null)}>
+                          Cancel
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => void restore(b)}>
+                          Restore
+                        </Button>
+                      </span>
+                    ) : (
+                      <Button size="sm" onClick={() => setAsk(b)}>
+                        Restore a backup
+                      </Button>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
             {ask !== null ? (
               <p className="meta">
