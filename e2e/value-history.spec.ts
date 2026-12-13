@@ -58,12 +58,20 @@ test('login and environment value history: reveal/copy, TOTP recover, KEY rename
   await page.getByRole('button', { name: 'Copy password', exact: true }).first().click()
   await expect.poll(() => clip(app)).toBe('pw-version-1')
 
-  // Delete single row + Clear history dialog noting backups (AC-78).
+  // Delete single row + Clear history dialogs both state backups retain old values (AC-78).
   await page.getByRole('tab', { name: 'History' }).click()
-  await page
-    .getByRole('button', { name: /^Delete archived / })
-    .first()
-    .click()
+  const singleDelBtns = page.getByRole('button', { name: /^Delete archived / })
+  const countBeforeSingleDel = await singleDelBtns.count()
+  await singleDelBtns.first().click()
+  await expect(page.getByRole('alertdialog')).toContainText(
+    'Backups keep old values until they age out.',
+  )
+  await expectAccessible(page, 'delete history item confirm')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(singleDelBtns).toHaveCount(countBeforeSingleDel)
+  await singleDelBtns.first().click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(singleDelBtns).toHaveCount(countBeforeSingleDel - 1)
   await page.getByRole('button', { name: 'Clear history' }).click()
   await expect(page.getByText('Backups keep old values until they age out.')).toBeVisible()
   await expectAccessible(page, 'clear history confirm')

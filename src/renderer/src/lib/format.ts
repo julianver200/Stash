@@ -104,7 +104,7 @@ export function envExpiryLabel(m: Meta, now = Date.now(), lang = locale()): Expi
   const today = localDateString(now)
   let soonest: string | undefined
   for (const key of m.keys ?? []) {
-    const d = m.expires[key]
+    const d = Object.hasOwn(m.expires, key) ? m.expires[key] : undefined
     if (!d || !ISO_DATE_RE.test(d) || d <= today || fdate(d, lang) === '—') continue
     if (!soonest || d < soonest) soonest = d
   }

@@ -1,7 +1,7 @@
 // VaultService and the session state machine (ARCHITECTURE.md section 5):
 // UNINIT -> LOCKED <-> UNLOCKING -> UNLOCKED -> LOCKED. It holds the DEK and the open file.
 import { randomBytes, randomInt, randomUUID as randomUUIDv4, timingSafeEqual } from 'node:crypto'
-import { existsSync, renameSync } from 'node:fs'
+import { existsSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import type { LockReason, State, VaultStatus } from '../../shared/ipc/channels'
 import type { Meta } from '../../shared/ipc/meta'
@@ -674,11 +674,28 @@ export class VaultService {
       checkHeaderMac(h, dek)
       if (h.header.formatVersion < FORMAT_VERSION) {
         const livePreHeader = { ...h.header }
+        let preBackup: string | null = null
         try {
-          takePreUpgradeBackup(h, dek, this.backupDir, this.now())
+          preBackup = takePreUpgradeBackup(h, dek, this.backupDir, this.now())
           migrate(h, { kek, dek }, FORMAT_VERSION)
         } catch {
+          if (preBackup) {
+            try {
+              rmSync(preBackup, { force: true })
+            } catch {
+              // Best-effort cleanup if the directory is also read-only.
+            }
+          }
           throw new AppError('MIGRATION_FAILED')
+        }
+        for (const b of listBackups(this.backupDir)) {
+          if (b.preUpgrade && b.path !== preBackup) {
+            try {
+              rmSync(b.path, { force: true })
+            } catch {
+              // Superseded pre-upgrade copy; unlock sweep retries later.
+            }
+          }
         }
         upgradeEligibleCopies(this.backupDir, livePreHeader, h.header, dek)
       }

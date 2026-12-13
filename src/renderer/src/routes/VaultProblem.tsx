@@ -51,7 +51,7 @@ export function Damaged() {
                   ? Boolean(ask.preUpgrade) === Boolean(b.preUpgrade) && ask.index === b.index
                   : false
                 return (
-                  <li key={b.preUpgrade ? 'pre-upgrade' : b.index}>
+                  <li key={b.index}>
                     <span className="mono">{fdate(b.createdAt)}</span>
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="meta">{new Date(b.createdAt).toLocaleTimeString()}</span>

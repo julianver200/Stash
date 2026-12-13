@@ -357,7 +357,7 @@ function Backups({ onClose }: { onClose: () => void }) {
     body = (
       <ul className="blist" aria-label="Backups">
         {list.map((b) => (
-          <li key={b.preUpgrade ? 'pre-upgrade' : b.index}>
+          <li key={b.index}>
             <span className="mono">{fdate(b.createdAt)}</span>
             <span className="flex flex-wrap items-center gap-2">
               {b.verified ? (

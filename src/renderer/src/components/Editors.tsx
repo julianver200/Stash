@@ -734,7 +734,7 @@ function EnvEditor({ id, projectId }: { id?: string; projectId?: string }) {
       key: k,
       originalKey: k,
       value: blank,
-      expiresAt: m?.expires?.[k] ?? null,
+      expiresAt: m?.expires && Object.hasOwn(m.expires, k) ? m.expires[k]! : null,
     })),
   )
   const [nameErr, setNameErr] = useState<string | null>(null)
@@ -749,7 +749,10 @@ function EnvEditor({ id, projectId }: { id?: string; projectId?: string }) {
       (r, i) =>
         r.key !== m?.keys?.[i] ||
         r.value.touched ||
-        r.expiresAt !== (r.originalKey ? (m?.expires?.[r.originalKey] ?? null) : null),
+        r.expiresAt !==
+          (r.originalKey && m?.expires && Object.hasOwn(m.expires, r.originalKey)
+            ? m.expires[r.originalKey]!
+            : null),
     )
   useEffect(() => setDirty(dirty), [dirty, setDirty])
   const project = projects.find((p) => p.id === pid)
@@ -792,7 +795,10 @@ function EnvEditor({ id, projectId }: { id?: string; projectId?: string }) {
         rows: rows.map((row) => {
           const key = row.key.trim()
           const renamed = Boolean(row.originalKey && key !== row.originalKey)
-          const origExpiry = row.originalKey ? (m?.expires?.[row.originalKey] ?? null) : null
+          const origExpiry =
+            row.originalKey && m?.expires && Object.hasOwn(m.expires, row.originalKey)
+              ? m.expires[row.originalKey]!
+              : null
           const expiryChanged = row.expiresAt !== origExpiry
           return {
             key,

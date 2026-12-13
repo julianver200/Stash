@@ -63,6 +63,13 @@ export class PasswordAudit {
       if (idx < idList.length) {
         setImmediate(step)
       } else {
+        // Pick up any logins created or imported while the background pass was running.
+        for (const m of store.list()) {
+          if (m.kind === 'login' && !m.damaged && !this.hashes.has(m.id) && !this.empty.has(m.id)) {
+            this.rateOne(store, m.id)
+          }
+        }
+        this.recomputeReused(store)
         this.pending = false
         onDone()
       }
@@ -141,6 +148,11 @@ export class PasswordAudit {
   private recomputeReused(store: ItemStore): void {
     const counts = new Map<string, number>()
     for (const [id, digest] of this.hashes) {
+      if (!store.get(id)) {
+        this.hashes.delete(id)
+        this.strengths.delete(id)
+        continue
+      }
       if (store.isPending(id)) continue
       counts.set(digest, (counts.get(digest) ?? 0) + 1)
     }

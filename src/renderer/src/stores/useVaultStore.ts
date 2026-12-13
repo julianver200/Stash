@@ -99,7 +99,6 @@ export interface VaultState {
   tick: () => void
   copyEnv: (id: string, label: string, tag: string, confirmed?: boolean) => Promise<void>
   duplicateEntry: (id: string) => Promise<Reply<{ id: string }>>
-  duplicateEnv: (id: string, name: string, copyValues: boolean) => Promise<Reply<{ id: string }>>
   restoreHistory: (
     input: ChannelInput<'entry:restore-history'>,
   ) => Promise<Reply<Record<string, never>>>
@@ -412,13 +411,6 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         ...(item.projectId ? { projectId: item.projectId } : {}),
       })
     }
-    return r
-  },
-  duplicateEnv: async (id, name, copyValues) => {
-    const r = await api.envDuplicate({ id, name, copyValues })
-    if (!r.ok) return r
-    await get().load()
-    set({ sel: r.data.id, revealed: {} })
     return r
   },
   restoreHistory: async (input) => {

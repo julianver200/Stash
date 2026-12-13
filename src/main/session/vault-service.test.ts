@@ -684,6 +684,22 @@ describe('v1 to v3 upgrade and pre-upgrade backup lifecycle (AC-80, AC-81)', () 
     expect(readdirSync(dir).filter((f) => f.startsWith('vault.db.pre-upgrade.'))).toHaveLength(0)
     vs.lock('manual')
   })
+
+  it('removes the newly taken pre-upgrade backup if migrate throws MIGRATION_FAILED', async () => {
+    const posix = process.platform !== 'win32' && process.getuid?.() !== 0
+    if (!posix) return
+    const { dir, vaultPath: path } = copyCheckedInV1Fixture()
+    const vs = new VaultService({ path })
+    chmodSync(path, 0o400)
+    try {
+      await expect(vs.unlock(FIXTURE_V1_PASSWORD)).rejects.toMatchObject({
+        code: 'MIGRATION_FAILED',
+      })
+      expect(readdirSync(dir).filter((f) => f.startsWith('vault.db.pre-upgrade.'))).toHaveLength(0)
+    } finally {
+      chmodSync(path, 0o600)
+    }
+  })
 })
 
 describe('post-unlock password audit lifecycle (AC-58, AC-60)', () => {
@@ -723,5 +739,29 @@ describe('post-unlock password audit lifecycle (AC-58, AC-60)', () => {
     expect(auditKey?.some((byte) => byte !== 0)).toBe(true)
     s.vs.lock('manual')
     expect(auditKey?.every((byte) => byte === 0)).toBe(true)
+  })
+
+  it('picks up logins added via import/mutation while post-unlock audit is still pending', async () => {
+    const s = service()
+    const r = await s.vs.create('pw')
+    s.vs.confirmRecovery(groupsFor(r))
+    const first = s.vs.items().saveLogin({ title: 'First', password: 'password123' })
+    s.vs.lock('manual')
+
+    await s.vs.unlock('pw')
+    // Mutate immediately while PasswordAudit chunk timer is still pending (as importUnlock does).
+    const imported = s.vs.items().saveLogin({ title: 'Imported', password: 'password123' })
+    s.vs.refreshPasswordAudit()
+    await new Promise((res) => setTimeout(res, 50))
+
+    const list = s.vs.listEntries()
+    expect(list.passwordCheckPending).toBe(false)
+    expect(list.items.find((m) => m.id === imported)).toMatchObject({
+      passwordStrength: 'weak',
+      weak: true,
+      reused: true,
+    })
+    expect(list.items.find((m) => m.id === first)?.reused).toBe(true)
+    s.vs.lock('manual')
   })
 })

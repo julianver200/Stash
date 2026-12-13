@@ -226,7 +226,7 @@ function HistoryValueRow({
   onReveal: () => void
   onCopy: () => void
   onRestore: () => void
-  onDelete: () => void
+  onDelete: (trigger: HTMLButtonElement) => void
 }) {
   const isRevealed = Boolean(shown)
   return (
@@ -276,7 +276,7 @@ function HistoryValueRow({
           variant="ghost"
           disabled={busy}
           aria-label={`Delete archived ${target.label} from ${fdate(target.replacedAt)}`}
-          onClick={onDelete}
+          onClick={(e) => onDelete(e.currentTarget)}
         >
           <Trash2 aria-hidden="true" />
         </Button>
@@ -290,8 +290,9 @@ function History({ m }: { m: Meta }) {
   const [rev, setRev] = useState<{ rowKey: string; value: string; left: number } | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busyRow, setBusyRow] = useState<string | null>(null)
-  const [askClear, setAskClear] = useState(false)
-  const clearBtnRef = useRef<HTMLButtonElement>(null)
+  const [confirmTarget, setConfirmTarget] = useState<'all' | HistoryTarget | null>(null)
+  const confirmOrigin = useRef<HTMLElement | null>(null)
+  const hasRev = rev !== null
 
   useEffect(() => {
     setRev(null)
@@ -299,7 +300,7 @@ function History({ m }: { m: Meta }) {
   }, [m.id, m.updatedAt])
 
   useEffect(() => {
-    if (!rev) return
+    if (!hasRev) return
     const id = window.setInterval(() => {
       setRev((cur) => {
         if (!cur) return null
@@ -308,7 +309,7 @@ function History({ m }: { m: Meta }) {
       })
     }, 1000)
     return () => window.clearInterval(id)
-  }, [rev])
+  }, [hasRev])
 
   async function revealPast(t: HistoryTarget) {
     if (rev?.rowKey === t.rowKey) {
@@ -343,6 +344,7 @@ function History({ m }: { m: Meta }) {
     }
     const tag = `hist:${t.rowKey}`
     useVaultStore.setState({ clipLeft: r.data.clearsInSeconds, copied: tag })
+    void s.load()
     announce(`${t.label} copied. Clipboard clears in ${r.data.clearsInSeconds} seconds.`)
     window.setTimeout(() => {
       if (useVaultStore.getState().copied === tag) useVaultStore.setState({ copied: null })
@@ -377,6 +379,7 @@ function History({ m }: { m: Meta }) {
       index: t.index,
     })
     setBusyRow(null)
+    setConfirmTarget(null)
     if (!r.ok) {
       setErr(errorCopy(r.code))
       return
@@ -390,7 +393,7 @@ function History({ m }: { m: Meta }) {
     setBusyRow('__all__')
     const r = await s.deleteHistory({ id: m.id })
     setBusyRow(null)
-    setAskClear(false)
+    setConfirmTarget(null)
     if (!r.ok) {
       setErr(errorCopy(r.code))
       return
@@ -432,7 +435,10 @@ function History({ m }: { m: Meta }) {
             onReveal={() => void revealPast(t)}
             onCopy={() => void copyPast(t)}
             onRestore={() => void restorePast(t)}
-            onDelete={() => void deleteOne(t)}
+            onDelete={(trigger) => {
+              confirmOrigin.current = trigger
+              setConfirmTarget(t)
+            }}
           />
         ))}
       </ul>
@@ -480,12 +486,14 @@ function History({ m }: { m: Meta }) {
             <h2>Previous values</h2>
             {hasPastValues ? (
               <Button
-                ref={clearBtnRef}
                 type="button"
                 size="sm"
                 variant="outline"
                 disabled={busyRow !== null}
-                onClick={() => setAskClear(true)}
+                onClick={(e) => {
+                  confirmOrigin.current = e.currentTarget
+                  setConfirmTarget('all')
+                }}
               >
                 Clear history
               </Button>
@@ -558,34 +566,66 @@ function History({ m }: { m: Meta }) {
             </>
           )}
           <AlertDialog
-            open={askClear}
-            onOpenChange={(o) => busyRow !== '__all__' && setAskClear(o)}
+            open={confirmTarget !== null}
+            onOpenChange={(o) => {
+              const confirmBusy =
+                confirmTarget === 'all'
+                  ? busyRow === '__all__'
+                  : confirmTarget
+                    ? busyRow === confirmTarget.rowKey
+                    : false
+              if (!confirmBusy && !o) setConfirmTarget(null)
+            }}
           >
             <AlertDialogContent
               onCloseAutoFocus={(e) => {
                 e.preventDefault()
-                clearBtnRef.current?.focus()
+                returnFocus(confirmOrigin.current)
               }}
             >
               <AlertDialogHeader>
-                <AlertDialogTitle tone="danger">Clear history?</AlertDialogTitle>
+                <AlertDialogTitle tone="danger">
+                  {confirmTarget === 'all' ? 'Clear history?' : 'Delete past value?'}
+                </AlertDialogTitle>
                 <AlertDialogDescription>
                   Backups keep old values until they age out.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel autoFocus disabled={busyRow === '__all__'}>
+                <AlertDialogCancel
+                  autoFocus
+                  disabled={
+                    confirmTarget === 'all'
+                      ? busyRow === '__all__'
+                      : confirmTarget
+                        ? busyRow === confirmTarget.rowKey
+                        : false
+                  }
+                >
                   Cancel
                 </AlertDialogCancel>
                 <AlertDialogAction
                   variant="destructive"
-                  disabled={busyRow === '__all__'}
+                  disabled={
+                    confirmTarget === 'all'
+                      ? busyRow === '__all__'
+                      : confirmTarget
+                        ? busyRow === confirmTarget.rowKey
+                        : false
+                  }
                   onClick={(e) => {
                     e.preventDefault()
-                    void clearAll()
+                    if (confirmTarget === 'all') void clearAll()
+                    else if (confirmTarget) void deleteOne(confirmTarget)
                   }}
                 >
-                  {busyRow === '__all__' ? 'Clearing…' : 'Clear history'}
+                  {confirmTarget === 'all'
+                    ? busyRow === '__all__'
+                      ? 'Clearing…'
+                      : 'Clear history'
+                    : confirmTarget && busyRow === confirmTarget.rowKey
+                      ? 'Deleting…'
+                      : 'Delete'}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -708,15 +748,17 @@ function EnvDetail({ m, project, openedKey }: { m: Meta; project?: Meta; openedK
             </EmptyState>
           ) : (
             (m.keys ?? []).map((k) => {
-              const keyExp = expiryLabel(m.expires?.[k])
+              const expDate = m.expires && Object.hasOwn(m.expires, k) ? m.expires[k] : undefined
+              const rotDate = m.rotated && Object.hasOwn(m.rotated, k) ? m.rotated[k] : undefined
+              const keyExp = expiryLabel(expDate)
               return (
                 <div className="kv" key={k}>
                   <span className="kn">
                     <span className="k" title={k}>
                       {k}
                     </span>
-                    {m.rotated?.[k] ? (
-                      <span className="stamp st-rot" title={`Rotated ${fdate(m.rotated[k])}`}>
+                    {rotDate ? (
+                      <span className="stamp st-rot" title={`Rotated ${fdate(rotDate)}`}>
                         Rotated
                       </span>
                     ) : null}

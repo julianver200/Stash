@@ -262,9 +262,12 @@ export class ItemStore {
       ? (this.readSecret(input.id) as EnvSecret)
       : { values: {} }
     const old = oldSecret.values
-    const nextHistory: Record<string, { value: string; replacedAt: string }[]> = {
-      ...(oldSecret.history ?? {}),
+    const oldHist = oldSecret.history ?? {}
+    const renamedSources = new Set<string>()
+    for (const r of input.rows) {
+      if (r.renamedFrom && r.renamedFrom !== r.key) renamedSources.add(r.renamedFrom)
     }
+    const nextHistory: Record<string, { value: string; replacedAt: string }[]> = {}
     const values: Record<string, string> = {}
     const rotated: Record<string, string> = {}
     const expires: Record<string, string> = {}
@@ -282,27 +285,24 @@ export class ItemStore {
       } else {
         values[r.key] = r.value
       }
-      if (r.renamedFrom && r.renamedFrom !== r.key && Object.hasOwn(nextHistory, r.renamedFrom)) {
-        nextHistory[r.key] = mergeHistory(
-          Object.hasOwn(nextHistory, r.key) ? nextHistory[r.key] : undefined,
-          nextHistory[r.renamedFrom],
-        )
-        delete nextHistory[r.renamedFrom]
-      }
+      // Build row history solely from the immutable oldHist snapshot so swaps/chains never cross-pollinate.
+      const baseDestHist =
+        !renamedSources.has(r.key) && Object.hasOwn(oldHist, r.key) ? oldHist[r.key] : undefined
+      let rowHist =
+        r.renamedFrom && r.renamedFrom !== r.key && Object.hasOwn(oldHist, r.renamedFrom)
+          ? mergeHistory(baseDestHist, oldHist[r.renamedFrom])
+          : baseDestHist
       const wasRotated =
         prev && Object.hasOwn(prev.rotated, srcKey) ? prev.rotated[srcKey] : undefined
       if (stored && r.value !== undefined && r.value !== old[srcKey]) {
         rotated[r.key] = ts
         if (old[srcKey] !== '') {
-          nextHistory[r.key] = pushHistory(
-            Object.hasOwn(nextHistory, r.key) ? nextHistory[r.key] : undefined,
-            old[srcKey]!,
-            ts,
-          )
+          rowHist = pushHistory(rowHist, old[srcKey]!, ts)
         }
       } else if (wasRotated) {
         rotated[r.key] = wasRotated
       }
+      if (rowHist?.length) nextHistory[r.key] = rowHist
       if (r.expiresAt === null) {
         // cleared explicitly
       } else if (r.expiresAt !== undefined) {
@@ -311,6 +311,11 @@ export class ItemStore {
         expires[r.key] = prev.expires[srcKey]!
       }
       if (stored) consumedOld.add(srcKey)
+    }
+    for (const oldName of Object.keys(oldHist)) {
+      if (!seen.has(oldName) && !renamedSources.has(oldName) && oldHist[oldName]!.length) {
+        nextHistory[oldName] = oldHist[oldName]!
+      }
     }
     if (prev) {
       for (const oldKey of prev.keys) {

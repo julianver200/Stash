@@ -867,4 +867,81 @@ describe('expiry dates, duplication, and value history (v1.1 + v1.2)', () => {
     expect(code(() => v.store.duplicateEnv(dev.id, 'DEV-FULL', false))).toBe('NAME_TAKEN')
     closeVault(v.h)
   })
+
+  it('preserves history cleanly on simultaneous swap and chained KEY renames', () => {
+    const v = opened()
+    const pid = v.store.saveProject({ name: 'swap-proj' })
+    const dev = v.store
+      .list()
+      .find((m) => m.kind === 'environment' && m.projectId === pid && m.name === 'dev')!
+    v.store.saveEnv({
+      id: dev.id,
+      projectId: pid,
+      name: 'dev',
+      rows: [
+        { key: 'KEY_A', value: 'a1' },
+        { key: 'KEY_B', value: 'b1' },
+        { key: 'KEY_C', value: 'c1' },
+      ],
+    })
+    v.store.saveEnv({
+      id: dev.id,
+      projectId: pid,
+      name: 'dev',
+      rows: [
+        { key: 'KEY_A', value: 'a2' },
+        { key: 'KEY_B', value: 'b2' },
+        { key: 'KEY_C', value: 'c2' },
+      ],
+    })
+
+    // Swap KEY_A <-> KEY_B in a single save without touching values.
+    v.store.saveEnv({
+      id: dev.id,
+      projectId: pid,
+      name: 'dev',
+      rows: [
+        { key: 'KEY_B', renamedFrom: 'KEY_A' },
+        { key: 'KEY_A', renamedFrom: 'KEY_B' },
+        { key: 'KEY_C' },
+      ],
+    })
+    expect(v.store.envRows(dev.id)).toEqual([
+      { key: 'KEY_B', value: 'a2' },
+      { key: 'KEY_A', value: 'b2' },
+      { key: 'KEY_C', value: 'c2' },
+    ])
+    expect(v.store.readHistoryValue(dev.id, 'value', 0, 'KEY_B')).toBe('a1')
+    expect(v.store.readHistoryValue(dev.id, 'value', 0, 'KEY_A')).toBe('b1')
+    const hist1 = v.store.list().find((m) => m.id === dev.id)?.historyAt as
+      Record<string, string[]> | undefined
+    expect(hist1?.KEY_B).toHaveLength(1)
+    expect(hist1?.KEY_A).toHaveLength(1)
+
+    // Chained rename KEY_C -> KEY_A while KEY_A -> KEY_D in one save.
+    v.store.saveEnv({
+      id: dev.id,
+      projectId: pid,
+      name: 'dev',
+      rows: [
+        { key: 'KEY_A', renamedFrom: 'KEY_C' },
+        { key: 'KEY_D', renamedFrom: 'KEY_A' },
+        { key: 'KEY_B' },
+      ],
+    })
+    expect(v.store.envRows(dev.id)).toEqual([
+      { key: 'KEY_A', value: 'c2' },
+      { key: 'KEY_D', value: 'b2' },
+      { key: 'KEY_B', value: 'a2' },
+    ])
+    expect(v.store.readHistoryValue(dev.id, 'value', 0, 'KEY_A')).toBe('c1')
+    expect(v.store.readHistoryValue(dev.id, 'value', 0, 'KEY_D')).toBe('b1')
+    expect(v.store.readHistoryValue(dev.id, 'value', 0, 'KEY_B')).toBe('a1')
+    const hist2 = v.store.list().find((m) => m.id === dev.id)?.historyAt as
+      Record<string, string[]> | undefined
+    expect(hist2?.KEY_A).toHaveLength(1)
+    expect(hist2?.KEY_D).toHaveLength(1)
+    expect(hist2?.KEY_C).toBeUndefined()
+    closeVault(v.h)
+  })
 })

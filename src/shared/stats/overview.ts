@@ -95,7 +95,7 @@ export function envExpirySummaryAt(m: Meta, today: string, limit: string): EnvEx
   let soonestExpired: string | undefined
   let soonestExpiring: string | undefined
   for (const key of m.keys ?? []) {
-    const d = m.expires[key]
+    const d = Object.hasOwn(m.expires, key) ? m.expires[key] : undefined
     const status = classifyExpiryDate(d, today, limit)
     if (status === 'expired') {
       expired++

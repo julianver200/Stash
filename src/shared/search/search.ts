@@ -302,7 +302,9 @@ export function search(
       for (const k of e.keys) {
         if (keyMatchers.length && !keyMatchers.some((match) => match(k.lower))) continue
         if (isExpiryQuery) {
-          const status = classifyExpiryDate(e.meta.expires?.[k.name], today, limit)
+          const exp = e.meta.expires
+          const rawDate = exp && Object.hasOwn(exp, k.name) ? exp[k.name] : undefined
+          const status = classifyExpiryDate(rawDate, today, limit)
           if (q.is.some((f) => (f === 'expired' || f === 'expiring') && status !== f)) continue
         }
         if (wordCount === 1 && !keyMatchers.length && !isExpiryQuery && !k.lower.includes(w0)) {
