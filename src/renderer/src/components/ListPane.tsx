@@ -118,7 +118,14 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
     if (s.sel) document.getElementById(`opt-${s.sel}`)?.scrollIntoView({ block: 'nearest' })
   }, [s.sel])
 
-  const projectName = (pid?: string) => s.items.find((m) => m.id === pid)?.name ?? ''
+  const projectNames = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const m of s.items) {
+      if (m.kind === 'project') map.set(m.id, m.name ?? '')
+    }
+    return map
+  }, [s.items])
+  const projectName = (pid?: string) => (pid ? (projectNames.get(pid) ?? '') : '')
   const move = (d: number) => {
     if (!rows.length) return
     const i = Math.max(

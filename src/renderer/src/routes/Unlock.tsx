@@ -1,5 +1,5 @@
 // Lock screen (DESIGN.md components.lock-screen; PRD AC-3, AC-13, AC-14 notice).
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AlertTriangle, CornerDownLeft } from 'lucide-react'
 import { LockShell } from '../components/LockShell'
 import { Button } from '../components/ui/button'
@@ -7,8 +7,9 @@ import { TextField } from '@/components/TextField'
 import { Figure } from '../components/Figure'
 import { announce, api, has } from '../lib/api'
 import { useAppStore } from '../stores/useAppStore'
-import { Recovery } from './Recovery'
 import { STILL_WORKING } from '../lib/useSubmit'
+
+const Recovery = lazy(() => import('./Recovery').then((m) => ({ default: m.Recovery })))
 
 const BACKOFF = 'Too many attempts.'
 const WRONG = "That password didn't unlock this vault. Try again, or use your recovery code."
@@ -85,7 +86,12 @@ export function Unlock() {
     }
   }
 
-  if (recovering) return <Recovery onBack={() => setRecovering(false)} />
+  if (recovering)
+    return (
+      <Suspense fallback={null}>
+        <Recovery onBack={() => setRecovering(false)} />
+      </Suspense>
+    )
 
   if (migrationFailed) {
     return (

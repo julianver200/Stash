@@ -1,12 +1,10 @@
 // The unlocked app (DESIGN.md Layout): a fixed sidebar and a fixed header (breadcrumb, search, New)
 // frame one pane that shows a list, a detail, an editor, or Settings; only the pane body scrolls.
 // Ctrl+K focuses the vault search from anywhere and returns to list mode first.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { Row } from '../../../shared/search/search'
 import { AppHeader } from '../components/AppHeader'
-import { DetailPane } from '../components/DetailPane'
 import { DiscardDialog, ShortcutsDialog } from '../components/Dialogs'
-import { Editor, inSheet, ProjectDialog } from '../components/Editors'
 import { primaryLabel } from '../components/EntryRow'
 import { ListPane, VIEW_TITLE } from '../components/ListPane'
 import { OverviewPane } from '../components/OverviewPane'
@@ -14,14 +12,25 @@ import { ProjectsPane } from '../components/ProjectsPane'
 import { ProdConfirm } from '../components/ProdConfirm'
 import { AutolockBar } from '../components/AutolockBar'
 import { Rail } from '../components/Rail'
-import { Settings } from './Settings'
-import { useVaultStore } from '../stores/useVaultStore'
+import { useVaultStore, type EditTarget } from '../stores/useVaultStore'
 import { SidebarProvider } from '@/components/ui/sidebar'
+
+const DetailPane = lazy(() =>
+  import('../components/DetailPane').then((m) => ({ default: m.DetailPane })),
+)
+const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
+const Editor = lazy(() => import('../components/Editors').then((m) => ({ default: m.Editor })))
+const ProjectDialog = lazy(() =>
+  import('../components/Editors').then((m) => ({ default: m.ProjectDialog })),
+)
+const inSheet = (t: EditTarget): boolean => t.kind === 'login' || t.kind === 'environment'
 
 export function Shell() {
   const s = useVaultStore()
   const searchRef = useRef<HTMLInputElement>(null)
   const [newProject, setNewProject] = useState(false)
+  const [projectDialogReady, setProjectDialogReady] = useState(false)
+  if ((newProject || s.projectFirst) && !projectDialogReady) setProjectDialogReady(true)
 
   useEffect(() => {
     void s.load()
@@ -167,13 +176,23 @@ export function Shell() {
           onPrimary={onPrimary}
           onNewProject={() => setNewProject(true)}
         />
-        {sheetEdit ? <Editor target={sheetEdit} /> : null}
+        {sheetEdit ? (
+          <Suspense fallback={null}>
+            <Editor target={sheetEdit} />
+          </Suspense>
+        ) : null}
         {pane === 'settings' ? (
-          <Settings />
+          <Suspense fallback={null}>
+            <Settings />
+          </Suspense>
         ) : pane === 'edit' && s.edit ? (
-          <Editor target={s.edit} />
+          <Suspense fallback={null}>
+            <Editor target={s.edit} />
+          </Suspense>
         ) : pane === 'detail' ? (
-          <DetailPane backLabel={listTitle} />
+          <Suspense fallback={null}>
+            <DetailPane backLabel={listTitle} />
+          </Suspense>
         ) : s.view === 'overview' && !s.q.trim() ? (
           <OverviewPane />
         ) : s.view === 'projects' && !s.q.trim() ? (
@@ -182,24 +201,28 @@ export function Shell() {
           <ListPane onPrimary={onPrimary} />
         )}
       </div>
-      <ProjectDialog
-        open={newProject || s.projectFirst}
-        onOpenChange={(o) => {
-          setNewProject(o)
-          if (!o) useVaultStore.setState({ projectFirst: false })
-        }}
-        // Asked for by Paste .env: the new project opens straight into the paste editor.
-        onCreated={
-          s.projectFirst
-            ? (id) => useVaultStore.getState().startEdit({ kind: 'paste', projectId: id })
-            : undefined
-        }
-        description={
-          s.projectFirst
-            ? 'A .env goes into one of a project’s environments. Name the project first.'
-            : undefined
-        }
-      />
+      {projectDialogReady ? (
+        <Suspense fallback={null}>
+          <ProjectDialog
+            open={newProject || s.projectFirst}
+            onOpenChange={(o) => {
+              setNewProject(o)
+              if (!o) useVaultStore.setState({ projectFirst: false })
+            }}
+            // Asked for by Paste .env: the new project opens straight into the paste editor.
+            onCreated={
+              s.projectFirst
+                ? (id) => useVaultStore.getState().startEdit({ kind: 'paste', projectId: id })
+                : undefined
+            }
+            description={
+              s.projectFirst
+                ? 'A .env goes into one of a project’s environments. Name the project first.'
+                : undefined
+            }
+          />
+        </Suspense>
+      ) : null}
       <ProdConfirm />
       <AutolockBar />
       <DiscardDialog />

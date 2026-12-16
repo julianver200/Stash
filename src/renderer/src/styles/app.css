@@ -353,6 +353,11 @@ main.detail.nav-a {
 main.detail.nav-b {
   animation: drill-alt 220ms var(--ease-emph);
 }
+main:is(.nav-a, .nav-b),
+.entering > :nth-child(-n + 12) .prow,
+.lb:is(.nav-a, .nav-b) > :nth-child(-n + 12) .prow {
+  will-change: transform, opacity;
+}
 
 /* tab-enter: switching detail or editor tabs settles the active panel in place */
 [data-slot='tabs-content'][data-state='active'] {
@@ -473,6 +478,11 @@ main.detail.nav-b {
   .entering > :nth-child(-n + 12) .prow,
   .lb:is(.nav-a, .nav-b) > :nth-child(-n + 12) .prow {
     animation-delay: 0ms;
+  }
+  main:is(.nav-a, .nav-b),
+  .entering > :nth-child(-n + 12) .prow,
+  .lb:is(.nav-a, .nav-b) > :nth-child(-n + 12) .prow {
+    will-change: auto;
   }
   .frost .wipe.closing {
     clip-path: var(--frost-open);
@@ -1440,6 +1450,7 @@ textarea.ed:focus {
   border-bottom: 1px solid var(--color-ground-line);
   cursor: pointer;
   min-height: 44px;
+  contain: layout style;
   transition: background-color 0.12s var(--ease);
 }
 /* the last track holds one of two things in one grid cell, so nothing shifts: the selected row's key hint (what Enter does
