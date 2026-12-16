@@ -3,12 +3,12 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { Slot } from 'radix-ui'
 import { cn } from '@/lib/utils'
 
-// DESIGN.md components.button: 32px, 600 13px, radius 6, 1px control-border; press scales to .98 (not under reduced motion).
+// DESIGN.md components.button: 32px, 600 13px, radius 8, 1px control-border; press scales to .97 (not under reduced motion).
 // Sizes: sm (28) for toolbars, list tools and rows; default (32) for the app header, view heads and overlay footers;
 // lg (36) only on the lock and first-run cards. Variants: outline is DESIGN's secondary, secondary is DESIGN's tonal.
 // Focus uses the global 2px --color-focus outline (app.css), so no ring utilities here.
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border text-control leading-none font-semibold whitespace-nowrap transition-[color,background-color,border-color,scale] duration-120 ease-(--ease) active:scale-[.98] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border text-control leading-none font-semibold whitespace-nowrap transition-[color,background-color,border-color,scale] duration-120 ease-(--ease) active:scale-[.97] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

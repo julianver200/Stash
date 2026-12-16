@@ -30,7 +30,7 @@ function SheetOverlay({
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
       className={cn(
-        'fixed inset-0 z-50 bg-(--scrim) data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 duration-120 ease-(--ease) data-[state=closed]:duration-80',
+        'fixed inset-0 z-50 bg-(--scrim) backdrop-blur-[var(--scrim-blur)] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 duration-120 ease-(--ease) data-[state=closed]:duration-80',
         className,
       )}
       {...props}
@@ -54,7 +54,7 @@ function SheetContent({
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          'fixed z-50 flex flex-col gap-0 bg-background shadow-lg ease-(--ease) outline-none motion-reduce:data-[state=open]:fade-in-0 motion-reduce:data-[state=closed]:fade-out-0 data-[state=closed]:animate-out data-[state=closed]:duration-120 data-[state=open]:animate-in data-[state=open]:duration-200',
+          'fixed z-50 flex flex-col gap-0 bg-background shadow-lg ease-(--ease-emph) outline-none motion-reduce:data-[state=open]:fade-in-0 motion-reduce:data-[state=closed]:fade-out-0 data-[state=closed]:animate-out data-[state=closed]:duration-160 data-[state=open]:animate-in data-[state=open]:duration-260',
           side === 'right' &&
             'inset-y-0 right-0 h-full w-[min(600px,calc(100vw-96px))] border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right',
           side === 'left' &&

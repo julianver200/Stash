@@ -33,7 +33,7 @@
   --border: var(--color-ground-line);
   --input: var(--color-control-border);
   --ring: var(--color-focus);
-  --radius: 6px;
+  --radius: 8px;
   --sidebar: var(--color-rail);
   --sidebar-foreground: var(--color-rail-text);
   --sidebar-primary: var(--color-primary);
@@ -75,11 +75,11 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
-  /* DESIGN.md Shapes: strip 4, control 6, shell 12 */
+  /* DESIGN.md Shapes: strip 4, control 8, shell 16 */
   --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 12px;
-  --radius-xl: 12px;
+  --radius-md: 8px;
+  --radius-lg: 16px;
+  --radius-xl: 16px;
   --shadow-md: var(--shadow-floating);
   --shadow-lg: var(--shadow-floating);
   --font-sans: var(--ff-ui);
@@ -95,7 +95,9 @@
   --text-control: 13px;
   --text-data: 14px;
   --text-pane: 20px;
+  --text-pane--letter-spacing: -0.01em;
   --text-title: 26px;
+  --text-title--letter-spacing: -0.01em;
 }
 :root {
   --ff-ui: 'Archivo Variable', Archivo, system-ui, sans-serif;
@@ -124,6 +126,7 @@
 :root {
   color-scheme: light;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-emph: cubic-bezier(0.16, 1, 0.3, 1);
   /* DESIGN.md row.padding-x: the inset of every tinted (hover or selected) row; untinted detail fields sit on the content edge */
   --row-pad-x: 12px;
 }
@@ -270,6 +273,103 @@ b.mono,
     opacity: 0;
   }
 }
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes rise-lg {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes drill {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+
+/* shell-enter: plays once per unlock when Rail and AppHeader mount; pane-enter handles subsequent swaps */
+.rail [data-sidebar='menu-item']:nth-child(-n + 8) {
+  animation: rise 240ms var(--ease-emph) both;
+}
+.rail [data-sidebar='menu-item']:nth-child(2) {
+  animation-delay: 24ms;
+}
+.rail [data-sidebar='menu-item']:nth-child(3) {
+  animation-delay: 48ms;
+}
+.rail [data-sidebar='menu-item']:nth-child(4) {
+  animation-delay: 72ms;
+}
+.rail [data-sidebar='menu-item']:nth-child(5) {
+  animation-delay: 96ms;
+}
+.rail [data-sidebar='menu-item']:nth-child(6) {
+  animation-delay: 120ms;
+}
+.rail [data-sidebar='menu-item']:nth-child(7) {
+  animation-delay: 144ms;
+}
+.rail [data-sidebar='menu-item']:nth-child(8) {
+  animation-delay: 168ms;
+}
+.shell-main > .app-header {
+  animation: fade 200ms var(--ease-emph);
+}
+
+/* pane-enter: top-level panes rise; detail and full-pane editors slide in from the right */
+main.pane,
+main.detail.settings {
+  animation: rise 200ms var(--ease-emph);
+}
+main.pane.pane-vt {
+  animation: rise-lg 320ms var(--ease-emph) 80ms both;
+}
+main.detail:not(.settings) {
+  animation: drill 220ms var(--ease-emph);
+}
+
+/* list-stagger: first 12 rows cascade on ListPane mount only; .entering clears after 400 ms */
+.lb.entering > :nth-child(-n + 12) .prow {
+  animation: rise 200ms var(--ease-emph) both;
+}
+.lb.entering > :nth-child(2) .prow {
+  animation-delay: 18ms;
+}
+.lb.entering > :nth-child(3) .prow {
+  animation-delay: 36ms;
+}
+.lb.entering > :nth-child(4) .prow {
+  animation-delay: 54ms;
+}
+.lb.entering > :nth-child(5) .prow {
+  animation-delay: 72ms;
+}
+.lb.entering > :nth-child(6) .prow {
+  animation-delay: 90ms;
+}
+.lb.entering > :nth-child(7) .prow {
+  animation-delay: 108ms;
+}
+.lb.entering > :nth-child(8) .prow {
+  animation-delay: 126ms;
+}
+.lb.entering > :nth-child(9) .prow {
+  animation-delay: 144ms;
+}
+.lb.entering > :nth-child(10) .prow {
+  animation-delay: 162ms;
+}
+.lb.entering > :nth-child(11) .prow {
+  animation-delay: 180ms;
+}
+.lb.entering > :nth-child(12) .prow {
+  animation-delay: 198ms;
+}
 
 /* reduced motion keeps every state change, minus the travel: overlays, sheets, and menus fade in place, the frost
    crossfades instead of wiping, and colour and opacity feedback keep their timing */
@@ -313,6 +413,25 @@ b.mono,
     to {
       opacity: 0;
     }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes rise-lg {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes drill {
+    from {
+      opacity: 0;
+    }
+  }
+  .rail [data-sidebar='menu-item']:nth-child(-n + 8),
+  .lb.entering > :nth-child(-n + 12) .prow {
+    animation-delay: 0ms;
   }
   .frost .wipe.closing {
     clip-path: var(--frost-open);
@@ -427,6 +546,7 @@ kbd {
 }
 .dh h1 {
   font-size: var(--text-title);
+  letter-spacing: -0.01em;
   line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
@@ -580,7 +700,7 @@ kbd {
   min-height: 32px;
   padding: 3px 8px;
   margin: -3px -8px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   transition: background-color 0.12s var(--ease);
 }
 .vcw:hover {
@@ -598,7 +718,7 @@ kbd {
 .vc {
   position: absolute;
   inset: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 .vc:focus-visible {
   outline: 2px solid var(--color-focus);
@@ -616,7 +736,7 @@ kbd {
 .cpi {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   display: inline-grid;
   place-items: center;
   color: var(--color-ink-muted);
@@ -753,7 +873,7 @@ kbd {
   display: flex;
   flex-direction: column;
   background: var(--color-code-bg);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 /* inline code span: mono on the code-block ground, so a KEY named in prose reads as data */
@@ -785,7 +905,7 @@ textarea.ed {
   min-height: 360px;
   flex: 1;
   border: 1px solid var(--color-control-border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 12px;
   font: var(--text-data)/1.6 var(--ff-mono);
   color: var(--color-ink);
@@ -805,7 +925,7 @@ textarea.ed:focus {
   align-items: center;
   background: var(--color-warning-fill);
   border: 1px solid var(--color-warning);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 8px 12px;
   margin: 12px 32px 0;
 }
@@ -832,7 +952,7 @@ textarea.ed:focus {
   min-height: 44px;
   padding: 0 var(--row-pad-x);
   margin: 0 calc(-1 * var(--row-pad-x));
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   transition: background-color 0.12s var(--ease);
 }
 .nrow::after {
@@ -881,7 +1001,7 @@ textarea.ed:focus {
   align-items: flex-start;
   background: var(--color-warning-fill);
   border: 1px solid var(--color-warning);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 10px 12px;
   font-size: var(--text-data);
   line-height: 1.4;
@@ -926,7 +1046,7 @@ textarea.ed:focus {
   min-height: 480px;
   background: var(--color-surface);
   border: 1px solid var(--color-ground-line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
@@ -978,6 +1098,7 @@ textarea.ed:focus {
 }
 .lockstrip-title {
   font-size: var(--text-pane);
+  letter-spacing: -0.01em;
   font-weight: 700;
   line-height: 1.2;
   color: var(--color-ink);
@@ -1030,7 +1151,7 @@ textarea.ed:focus {
   align-items: center;
   gap: 12px;
   padding: 9px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   font-size: var(--text-control);
   color: var(--color-ink-muted);
 }
@@ -1101,7 +1222,7 @@ textarea.ed:focus {
   font-size: var(--text-title);
   font-weight: 700;
   line-height: 1.15;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
   outline: none;
 }
 .locklead {
@@ -1169,7 +1290,7 @@ textarea.ed:focus {
 .in {
   height: 36px;
   border: 1px solid var(--color-control-border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 0 10px;
   font: var(--text-data) var(--ff-ui);
   color: var(--color-ink);
@@ -1550,7 +1671,7 @@ kbd svg.i {
   gap: 8px;
   background: var(--color-ground);
   border: 1px solid var(--color-control-border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 0 8px 0 12px;
   height: 36px;
   flex: 1 1 240px;
@@ -1680,6 +1801,7 @@ kbd svg.i {
 }
 .vh h1 {
   font-size: var(--text-pane);
+  letter-spacing: -0.01em;
 }
 /* the count is a head Figure (mono 14/600 ink) beside the 20px title */
 .vcount {
@@ -1874,6 +1996,7 @@ main.editor .prose {
 }
 .fig-headline {
   font-size: var(--text-title);
+  letter-spacing: -0.01em;
   font-weight: 600;
   line-height: 1.1;
   color: var(--color-ink);
@@ -1965,7 +2088,7 @@ main.editor .prose {
   margin: 0;
   padding: 8px 12px;
   border: 1px solid var(--color-danger);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--color-danger-fill);
   color: var(--color-ink);
   font-size: var(--text-data);

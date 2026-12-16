@@ -48,7 +48,8 @@
   --color-syntax-function: #2459b8;
   --color-syntax-punctuation: #526175;
   --scrim: rgba(15, 21, 25, 0.4);
-  --shadow-floating: 0 12px 32px rgba(15, 21, 25, 0.18);
+  --scrim-blur: 4px;
+  --shadow-floating: 0 1px 2px rgba(15, 21, 25, 0.06), 0 16px 40px -8px rgba(15, 21, 25, 0.22);
 }
 :root.dark {
   --color-ground: #0e1013;
@@ -99,5 +100,6 @@
   --color-syntax-function: #7fa8f0;
   --color-syntax-punctuation: #94a3b8;
   --scrim: rgba(0, 0, 0, 0.6);
-  --shadow-floating: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --scrim-blur: 4px;
+  --shadow-floating: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px -8px rgba(0, 0, 0, 0.6);
 }
