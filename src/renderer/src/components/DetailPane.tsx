@@ -21,6 +21,7 @@ import {
 } from 'react'
 import { Calendar, CircleAlert, Eye, EyeOff, RotateCcw, Trash2, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useNavClass } from '../hooks/use-entering'
 import { returnFocus } from '../lib/focus'
 import { FormError } from './FormError'
 import {
@@ -638,6 +639,7 @@ function History({ m }: { m: Meta }) {
 
 function EnvDetail({ m, project, openedKey }: { m: Meta; project?: Meta; openedKey?: string }) {
   const s = useVaultStore()
+  const nav = useNavClass(m.id, 260)
   const [moving, setMoving] = useState<string | null>(null)
   const [askDelete, setAskDelete] = useState(false)
   const [askDup, setAskDup] = useState(false)
@@ -657,7 +659,7 @@ function EnvDetail({ m, project, openedKey }: { m: Meta; project?: Meta; openedK
       )
     : []
   return (
-    <main className="detail" aria-label="Entry" tabIndex={-1}>
+    <main className={nav ? `detail ${nav}` : 'detail'} aria-label="Entry" tabIndex={-1}>
       <Tabs className="min-h-0 flex-1" value={tab} onValueChange={setTab}>
         <div className="phead">
           <Crumbs />
@@ -848,11 +850,12 @@ function EnvDetail({ m, project, openedKey }: { m: Meta; project?: Meta; openedK
 
 function LoginDetail({ m }: { m: Meta }) {
   const s = useVaultStore()
+  const nav = useNavClass(m.id, 260)
   const copied = s.copied === `hdr:${m.id}`
   const compact = useCompact()
   const edit = () => s.startEdit({ kind: 'login', id: m.id })
   return (
-    <main className="detail" aria-label="Entry" tabIndex={-1}>
+    <main className={nav ? `detail ${nav}` : 'detail'} aria-label="Entry" tabIndex={-1}>
       <Tabs className="min-h-0 flex-1" defaultValue="details">
         <div className="phead">
           <Crumbs />
@@ -976,6 +979,7 @@ function LoginDetail({ m }: { m: Meta }) {
 
 function NoteDetail({ m, project }: { m: Meta; project?: Meta }) {
   const s = useVaultStore()
+  const nav = useNavClass(m.id, 260)
   const [body, setBody] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   // A failed checklist save rolls its tick back and says so here; it never blanks the note (#4).
@@ -1028,7 +1032,7 @@ function NoteDetail({ m, project }: { m: Meta; project?: Meta }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [m.id, s])
   return (
-    <main className="detail" aria-label="Entry" tabIndex={-1}>
+    <main className={nav ? `detail ${nav}` : 'detail'} aria-label="Entry" tabIndex={-1}>
       <Tabs className="min-h-0 flex-1" defaultValue="read">
         <div className="phead">
           <Crumbs />

@@ -279,6 +279,12 @@ b.mono,
     transform: translateY(6px);
   }
 }
+@keyframes rise-alt {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
 @keyframes rise-lg {
   from {
     opacity: 0;
@@ -286,6 +292,12 @@ b.mono,
   }
 }
 @keyframes drill {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+@keyframes drill-alt {
   from {
     opacity: 0;
     transform: translateX(8px);
@@ -321,53 +333,71 @@ b.mono,
   animation: fade 200ms var(--ease-emph);
 }
 
-/* pane-enter: top-level panes rise; detail and full-pane editors slide in from the right */
-main.pane,
-main.detail.settings {
+/* pane-enter: top-level panes rise; detail and full-pane editors slide in from the right.
+   nav-a / nav-b alternate keyframes so reused ListPane / DetailPane nodes replay on navigation,
+   without a base animation on main.pane / main.detail that would replay when nav-b clears. */
+main.detail.settings,
+main.pane.nav-a {
   animation: rise 200ms var(--ease-emph);
+}
+main.pane.nav-b {
+  animation: rise-alt 200ms var(--ease-emph);
 }
 main.pane.pane-vt {
   animation: rise-lg 320ms var(--ease-emph) 80ms both;
 }
-main.detail:not(.settings) {
+main.detail.editor,
+main.detail.nav-a {
   animation: drill 220ms var(--ease-emph);
 }
+main.detail.nav-b {
+  animation: drill-alt 220ms var(--ease-emph);
+}
 
-/* list-stagger: first 12 rows cascade on ListPane mount only; .entering clears after 400 ms */
-.lb.entering > :nth-child(-n + 12) .prow {
+/* tab-enter: switching detail or editor tabs settles the active panel in place */
+[data-slot='tabs-content'][data-state='active'] {
+  animation: rise 160ms var(--ease-emph);
+}
+
+/* list-stagger: first 12 rows cascade on mount/view switch only; nav/entering class clears after 400 ms */
+.entering > :nth-child(-n + 12) .prow,
+.lb.nav-a > :nth-child(-n + 12) .prow {
   animation: rise 200ms var(--ease-emph) both;
 }
-.lb.entering > :nth-child(2) .prow {
+.lb.nav-b > :nth-child(-n + 12) .prow {
+  animation: rise-alt 200ms var(--ease-emph) both;
+}
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(2) .prow {
   animation-delay: 18ms;
 }
-.lb.entering > :nth-child(3) .prow {
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(3) .prow {
   animation-delay: 36ms;
 }
-.lb.entering > :nth-child(4) .prow {
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(4) .prow {
   animation-delay: 54ms;
 }
-.lb.entering > :nth-child(5) .prow {
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(5) .prow {
   animation-delay: 72ms;
 }
-.lb.entering > :nth-child(6) .prow {
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(6) .prow {
   animation-delay: 90ms;
 }
-.lb.entering > :nth-child(7) .prow {
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(7) .prow {
   animation-delay: 108ms;
 }
-.lb.entering > :nth-child(8) .prow {
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(8) .prow {
   animation-delay: 126ms;
 }
-.lb.entering > :nth-child(9) .prow {
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(9) .prow {
   animation-delay: 144ms;
 }
-.lb.entering > :nth-child(10) .prow {
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(10) .prow {
   animation-delay: 162ms;
 }
-.lb.entering > :nth-child(11) .prow {
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(11) .prow {
   animation-delay: 180ms;
 }
-.lb.entering > :nth-child(12) .prow {
+:is(.entering, .lb.nav-a, .lb.nav-b) > :nth-child(12) .prow {
   animation-delay: 198ms;
 }
 
@@ -419,6 +449,11 @@ main.detail:not(.settings) {
       opacity: 0;
     }
   }
+  @keyframes rise-alt {
+    from {
+      opacity: 0;
+    }
+  }
   @keyframes rise-lg {
     from {
       opacity: 0;
@@ -429,8 +464,14 @@ main.detail:not(.settings) {
       opacity: 0;
     }
   }
+  @keyframes drill-alt {
+    from {
+      opacity: 0;
+    }
+  }
   .rail [data-sidebar='menu-item']:nth-child(-n + 8),
-  .lb.entering > :nth-child(-n + 12) .prow {
+  .entering > :nth-child(-n + 12) .prow,
+  .lb:is(.nav-a, .nav-b) > :nth-child(-n + 12) .prow {
     animation-delay: 0ms;
   }
   .frost .wipe.closing {

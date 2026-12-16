@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import { FolderOpen, FolderPlus, Pin, PinOff, Trash2 } from 'lucide-react'
 import { announce, api } from '../lib/api'
+import { useNavClass } from '../hooks/use-entering'
 import { returnFocus } from '../lib/focus'
 import { unit } from '../lib/format'
 import { useVaultStore } from '../stores/useVaultStore'
@@ -40,6 +41,7 @@ export function ProjectsPane({
   onNewProject: () => void
 }) {
   const items = useVaultStore((s) => s.items)
+  const nav = useNavClass('projects')
   const setView = useVaultStore((s) => s.setView)
   const load = useVaultStore((s) => s.load)
   const remove = useVaultStore((s) => s.remove)
@@ -72,7 +74,7 @@ export function ProjectsPane({
   }
 
   return (
-    <main className="pane" aria-label="Projects">
+    <main className={nav ? `pane ${nav}` : 'pane'} aria-label="Projects">
       <div className="phead vhead">
         <div className="dh vh">
           <h1>Projects</h1>
@@ -98,7 +100,7 @@ export function ProjectsPane({
             </Button>
           </EmptyState>
         ) : (
-          <ul aria-label="Projects">
+          <ul className={nav ? 'entering' : undefined} aria-label="Projects">
             {projects.map((p) => {
               const envs = envsOf(p.id)
               const keys = keysIn(envs)

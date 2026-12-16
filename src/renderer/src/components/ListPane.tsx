@@ -51,7 +51,7 @@ import {
 } from '../../../shared/search/search'
 import { isProdEnv } from '../../../shared/stats/overview'
 import { unit } from '../lib/format'
-import { useEntering } from '../hooks/use-entering'
+import { useNavClass } from '../hooks/use-entering'
 import { useLinger } from '../lib/useLinger'
 import { useVaultStore } from '../stores/useVaultStore'
 import { EmptyState } from './EmptyState'
@@ -97,10 +97,10 @@ export function useRows(): Row[] {
 export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
   const s = useVaultStore()
   const rows = useRows()
-  const entering = useEntering()
+  const q = s.q.trim()
+  const nav = useNavClass(q ? 'search' : `${s.view}:${s.projectId ?? ''}`)
   const listRef = useRef<HTMLDivElement>(null)
   const [dupEnv, setDupEnv] = useState<Meta | null>(null)
-  const q = s.q.trim()
   const project = s.items.find((m) => m.id === s.projectId)
   const title = q
     ? 'Search'
@@ -241,7 +241,7 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
       }[s.view]
 
   return (
-    <main className="pane" aria-label="Entries">
+    <main className={nav ? `pane ${nav}` : 'pane'} aria-label="Entries">
       <div className="phead vhead">
         <div className="dh vh">
           <h1 title={title}>{title}</h1>
@@ -410,7 +410,7 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
               </p>
             ) : null}
             <div
-              className={entering ? 'lb entering' : 'lb'}
+              className={nav ? `lb ${nav}` : 'lb'}
               id="results"
               role="listbox"
               tabIndex={0}
