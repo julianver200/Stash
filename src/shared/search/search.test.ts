@@ -198,10 +198,15 @@ describe('list views, filters, sort (AC-47, AC-50, AC-51)', () => {
     const rows = listView([...many, gone], { view: 'recent' })
     expect(rows.map((r) => r.meta.name)).toEqual(['e0', 'e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7'])
   })
-  it('a project view lists only its environments', () => {
+  it('a project view lists its environments and notes', () => {
     expect(listView(ALL, { view: 'project', projectId: billing.id }).map((r) => r.meta.id)).toEqual(
       [bdev.id],
     )
+    expect(
+      listView(ALL, { view: 'project', projectId: acme.id })
+        .map((r) => r.meta.id)
+        .sort(),
+    ).toEqual([prod.id, staging.id, runbook.id].sort())
   })
   it('All lists every entry but projects, damaged rows included', () => {
     expect(listView(ALL, { view: 'all' }).map((r) => r.meta.id)).toContain(damaged.id)

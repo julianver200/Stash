@@ -43,6 +43,35 @@ export function rel(iso?: string, now = Date.now(), lang = locale()): string {
   return f.format(-Math.round(m / 1440), 'day')
 }
 
+/** Brief one-line description for an item in the rail's Recent list (metadata only). */
+export function recentDescription(
+  m: Meta,
+  projectName = '',
+  now = Date.now(),
+  lang = locale(),
+): string {
+  const copied = m.lastCopiedAt ? Date.parse(m.lastCopiedAt) || 0 : 0
+  const updated = m.updatedAt ? Date.parse(m.updatedAt) || 0 : 0
+  const created = m.createdAt ? Date.parse(m.createdAt) || 0 : 0
+  const activity =
+    copied > 0 && copied >= updated && copied >= created
+      ? `Copied ${rel(m.lastCopiedAt, now, lang)}`
+      : updated > 0 && updated > created
+        ? `Edited ${rel(m.updatedAt, now, lang)}`
+        : created > 0
+          ? `Added ${rel(m.createdAt, now, lang)}`
+          : updated > 0
+            ? `Edited ${rel(m.updatedAt, now, lang)}`
+            : ''
+  const context =
+    m.kind === 'login'
+      ? m.username?.trim() || 'Login'
+      : m.kind === 'environment'
+        ? plural(m.keys?.length ?? 0, 'key')
+        : projectName || 'Note'
+  return activity ? `${context} · ${activity}` : context
+}
+
 /** A calendar date in the viewer's locale, e.g. "1 Dec 2026" or "Dec 1, 2026". */
 export function fdate(iso?: string, lang = locale()): string {
   if (!iso) return '—'

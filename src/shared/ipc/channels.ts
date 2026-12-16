@@ -98,12 +98,16 @@ export const CHANNELS = {
     ['UNLOCKED'],
   ),
   'note:save': def(
-    z.strictObject({
-      id: Id.optional(),
-      title: Title,
-      projectId: Id.nullable().optional(),
-      body: z.string().max(1_048_576).optional(),
-    }),
+    z
+      .strictObject({
+        id: Id.optional(),
+        title: Title,
+        projectId: Id.optional(),
+        body: z.string().max(1_048_576).optional(),
+      })
+      .refine((x) => x.id !== undefined || x.projectId !== undefined, {
+        message: 'projectId is required for a new note',
+      }),
     ['UNLOCKED'],
   ),
   'project:save': def(

@@ -12,6 +12,7 @@ import {
   plural,
   popLastSearchChip,
   qualifierSuggestions,
+  recentDescription,
   rel,
   syncChipsToSearchChips,
   unit,
@@ -291,5 +292,89 @@ describe('search chips, Backspace pop, sync, and autocomplete (AC-69 to AC-72)',
       text: 'env:',
       cursor: 4,
     })
+  })
+})
+
+describe('recentDescription', () => {
+  it('describes logins, environments, and notes with their latest activity', () => {
+    expect(
+      recentDescription(
+        {
+          id: 'l1',
+          kind: 'login',
+          title: 'GitHub',
+          username: 'jq@example.dev',
+          createdAt: ago(120),
+          updatedAt: ago(60),
+          lastCopiedAt: ago(5),
+        },
+        '',
+        NOW,
+        'en',
+      ),
+    ).toBe('jq@example.dev · Copied 5 minutes ago')
+
+    expect(
+      recentDescription(
+        {
+          id: 'l2',
+          kind: 'login',
+          title: 'Local',
+          username: '',
+          createdAt: ago(10),
+          updatedAt: ago(10),
+        },
+        '',
+        NOW,
+        'en',
+      ),
+    ).toBe('Login · Added 10 minutes ago')
+
+    expect(
+      recentDescription(
+        {
+          id: 'e1',
+          kind: 'environment',
+          name: 'prod',
+          keys: ['A', 'B', 'C'],
+          createdAt: ago(180),
+          updatedAt: ago(12),
+        },
+        'acme-api',
+        NOW,
+        'en',
+      ),
+    ).toBe('3 keys · Edited 12 minutes ago')
+
+    expect(
+      recentDescription(
+        {
+          id: 'n1',
+          kind: 'note',
+          title: 'Runbook',
+          projectId: 'p1',
+          createdAt: ago(180),
+          updatedAt: ago(12),
+        },
+        'acme-api',
+        NOW,
+        'en',
+      ),
+    ).toBe('acme-api · Edited 12 minutes ago')
+
+    expect(
+      recentDescription(
+        {
+          id: 'n2',
+          kind: 'note',
+          title: 'Legacy',
+          createdAt: ago(180),
+          updatedAt: ago(180),
+        },
+        '',
+        NOW,
+        'en',
+      ),
+    ).toBe('Note · Added 3 hours ago')
   })
 })

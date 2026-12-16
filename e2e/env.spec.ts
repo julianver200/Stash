@@ -99,7 +99,8 @@ test('paste a .env, copy it back, prod asks first, diff two environments', async
 
   // P2-12: a custom qa environment, then paste into it.
   await openProject(page, 'acme-api')
-  await page.getByRole('button', { name: 'New environment' }).click()
+  await page.getByRole('banner').getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Environment' }).click()
   await page.getByLabel('Environment name').fill('qa')
   await expectAccessible(page, 'new environment')
   await page.getByRole('button', { name: 'Save' }).click()
@@ -154,6 +155,7 @@ test('pin a project, move a KEY, and write a project note', async () => {
   await page.getByRole('button', { name: 'Save' }).click()
   await page.getByRole('heading', { name: 'Deploy checklist' }).waitFor()
   await openProject(page, 'acme-api')
+  await expect(page.getByRole('option', { name: /Secure note: Deploy checklist/ })).toBeVisible()
   await page.getByRole('option', { name: /Environment: prod\b/ }).click()
   await expect(page.getByRole('tab', { name: 'Notes 1' })).toBeVisible()
   await page.getByRole('tab', { name: 'Notes 1' }).click()

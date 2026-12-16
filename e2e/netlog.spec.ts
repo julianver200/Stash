@@ -72,8 +72,9 @@ test('the P1 and P2 journeys log no host but app://stash and 127.0.0.1', async (
   await expect
     .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
     .toBe('hunter2-github')
-  await page.getByRole('button', { name: 'Secure Notes' }).click() // P2-8
-  await page.getByRole('banner').getByRole('button', { name: 'New note' }).click()
+  await openProject(page, 'acme-api') // P2-8
+  await page.getByRole('banner').getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Note' }).click()
   await page.getByLabel('Title').fill('Runbook')
   await page.getByLabel('Note body').fill('# Deploy\n\n- [ ] tag\n\n```sh\nmake deploy\n```\n')
   await page.getByRole('button', { name: 'Save' }).click()

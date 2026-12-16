@@ -742,8 +742,7 @@ export class VaultService {
   lock(reason: LockReason): void {
     const wasUnlocked = this.state() === 'UNLOCKED'
     this.epoch++
-    // AC-22: a delete in its undo window completes at lock. It needs the item keys (to unlink a
-    // project's notes), so it runs first; a failure never stops the lock.
+    // AC-22: a delete in its undo window completes at lock; a failure never stops the lock.
     try {
       this.itemStore?.commitPending()
     } catch {

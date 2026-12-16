@@ -35,20 +35,33 @@ export function NewControl({ onNewProject }: { onNewProject: () => void }) {
       </Button>
     )
   }
-  if (!searching && view === 'note') {
-    return (
-      <Button variant="outline" onClick={() => start({ kind: 'note' })}>
-        <Plus aria-hidden="true" />
-        New note
-      </Button>
-    )
-  }
   if (!searching && view === 'project' && projectId) {
     return (
-      <Button variant="outline" onClick={() => start({ kind: 'environment', projectId })}>
-        <Plus aria-hidden="true" />
-        New environment
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" id="newBtn">
+            <Plus aria-hidden="true" />
+            New
+          </Button>
+        </DropdownMenuTrigger>
+        {/* Radix items tint child svgs muted; the kind tile keeps its ink. */}
+        <DropdownMenuContent className="[&_.kmark-tile_svg]:text-inherit!">
+          <DropdownMenuGroup>
+            <DropdownMenuItem onSelect={() => start({ kind: 'environment', projectId })}>
+              <KindMark kind="environment" />
+              Environment
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => start({ kind: 'note', projectId })}>
+              <KindMark kind="note" />
+              Note
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => start({ kind: 'paste', projectId })}>
+              <KindMark kind="environment" />
+              Paste .env
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     )
   }
   return (
@@ -65,10 +78,6 @@ export function NewControl({ onNewProject }: { onNewProject: () => void }) {
           <DropdownMenuItem onSelect={() => start({ kind: 'login' })}>
             <KindMark kind="login" />
             Login
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => start({ kind: 'note' })}>
-            <KindMark kind="note" />
-            Note
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => leaveThen(onNewProject)}>
             {/* No project kind: the Folder sits on the same tile so the rows line up. */}

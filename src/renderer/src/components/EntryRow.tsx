@@ -32,13 +32,13 @@ export const primaryLabel = (r: Row) =>
         ? 'Copy password'
         : 'Open'
 
-export function metaLine(m: Meta): string {
+export function metaLine(m: Meta, projectName?: string): string {
   if (m.damaged) return 'Damaged entry. Restore a backup to recover it.'
   if (m.kind === 'login') return m.hasTotp ? `${m.username ?? ''} · 2FA on` : (m.username ?? '')
   if (m.kind === 'environment') {
     return m.lastCopiedAt ? `Copied ${rel(m.lastCopiedAt)}` : `Edited ${rel(m.updatedAt)}`
   }
-  return `Edited ${rel(m.updatedAt)}`
+  return projectName ? `${projectName} · Edited ${rel(m.updatedAt)}` : `Edited ${rel(m.updatedAt)}`
 }
 
 interface Props {
@@ -95,6 +95,7 @@ export function EntryRow({
   const wipe = useLinger(shown, HIDE_MS, rk)
   const copied = copiedTag === `row:${row.rid}`
   const revealable = !m.damaged && (row.key || m.kind === 'login')
+  const rowMeta = row.key ? projectName : metaLine(m, !inProject ? projectName : undefined)
   const expiry =
     m.damaged || m.voidUntil
       ? null
@@ -185,8 +186,8 @@ export function EntryRow({
     >
       <KindMark kind={kindOf(m, row.key)} />
       {title}
-      <span className="meta" title={row.key ? projectName : metaLine(m)}>
-        {row.key ? projectName : metaLine(m)}
+      <span className="meta" title={rowMeta}>
+        {rowMeta}
       </span>
       {m.damaged ? null : m.kind === 'note' ? (
         <span />

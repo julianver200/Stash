@@ -1,6 +1,7 @@
 // The fixed sidebar (DESIGN.md Layout), built on shadcn Sidebar: the brand row (logo and name, closed by a
 // hairline level with the header's), the views with counts (Projects opens the Projects page), the Recent
 // list (latest activity first), and the footer: Settings and Keyboard shortcuts (Lock lives in Settings).
+import { useMemo } from 'react'
 import {
   Braces,
   CircleHelp,
@@ -16,6 +17,7 @@ import {
 import { BrandMark } from './BrandMark'
 import { displayTitle, listView, type View } from '../../../shared/search/search'
 import { api } from '../lib/api'
+import { recentDescription } from '../lib/format'
 import { useVaultStore, type EditTarget } from '../stores/useVaultStore'
 import { Button } from '@/components/ui/button'
 import {
@@ -53,7 +55,6 @@ const NAV: NavItem[] = [
   { id: 'projects', label: 'Projects', Icon: FolderOpen },
   { id: 'all', label: 'All entries', Icon: List },
   { id: 'login', label: 'Logins', Icon: UserRound },
-  { id: 'note', label: 'Secure Notes', Icon: FileText },
 ]
 
 const KIND_ICON = { login: UserRound, environment: Braces, note: FileText } as const
@@ -64,6 +65,7 @@ const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent)
 // The current item is the primitive's active state: an accent-soft card with ink text at 600 and an accent icon, so the
 // one current location reads first in the rail (DESIGN.md: accent marks the active rail item); hover is the rail-active wash.
 const ITEM = 'h-8 gap-2.5 px-2'
+const RECENT_ITEM = 'h-auto items-start gap-2.5 px-2 py-1.5'
 
 export function Rail({ onNavigate }: { onNavigate: (go: () => void) => void }) {
   const items = useVaultStore((s) => s.items)
@@ -73,19 +75,26 @@ export function Rail({ onNavigate }: { onNavigate: (go: () => void) => void }) {
   const sel = useVaultStore((s) => s.sel)
   const setView = useVaultStore((s) => s.setView)
   const open = useVaultStore((s) => s.open)
+  useVaultStore((s) => Math.floor(s.now / 60))
   // Exactly one current place: Settings, a Recent entry, or the view (none while a search replaces it).
   const inView = q.trim() === '' && mode !== 'settings'
+
+  const projectNames = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const m of items) {
+      if (m.kind === 'project') map.set(m.id, m.name ?? '')
+    }
+    return map
+  }, [items])
 
   const count = (v: View) =>
     v === 'all'
       ? items.filter((m) => m.kind !== 'project').length
       : v === 'login'
         ? items.filter((m) => m.kind === 'login').length
-        : v === 'note'
-          ? items.filter((m) => m.kind === 'note').length
-          : v === 'projects'
-            ? items.filter((m) => m.kind === 'project').length
-            : null
+        : v === 'projects'
+          ? items.filter((m) => m.kind === 'project').length
+          : null
   const isOn = (id: View) =>
     inView && (id === 'projects' ? view === 'projects' || view === 'project' : view === id)
 
@@ -164,13 +173,17 @@ export function Rail({ onNavigate }: { onNavigate: (go: () => void) => void }) {
                     const on = inView && view === 'recent' && mode === 'detail' && sel === m.id
                     const Icon = KIND_ICON[m.kind as keyof typeof KIND_ICON] ?? FileText
                     const title = displayTitle(m, items)
+                    const desc = recentDescription(
+                      m,
+                      m.projectId ? (projectNames.get(m.projectId) ?? '') : '',
+                    )
                     return (
                       <SidebarMenuItem key={m.id}>
                         <SidebarMenuButton
                           isActive={on}
                           aria-current={on ? 'page' : undefined}
-                          className={ITEM}
-                          title={title}
+                          className={RECENT_ITEM}
+                          title={desc ? `${title} — ${desc}` : title}
                           onClick={() =>
                             onNavigate(() => {
                               setView('recent')
@@ -178,8 +191,13 @@ export function Rail({ onNavigate }: { onNavigate: (go: () => void) => void }) {
                             })
                           }
                         >
-                          <Icon aria-hidden="true" />
-                          <span className="min-w-0 truncate">{title}</span>
+                          <Icon className="mt-0.5" aria-hidden="true" />
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="truncate leading-5">{title}</span>
+                            <span className="truncate text-meta leading-4 font-normal text-muted-foreground">
+                              {desc}
+                            </span>
+                          </span>
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     )
@@ -258,9 +276,6 @@ function AppMenu({ onNavigate }: { onNavigate: (go: () => void) => void }) {
               <DropdownMenuGroup>
                 <DropdownMenuItem onSelect={() => start({ kind: 'login' })}>
                   New login
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => start({ kind: 'note' })}>
-                  New note
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => start({ kind: 'paste' })}>
                   Paste .env

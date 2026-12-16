@@ -204,7 +204,7 @@ test('Ctrl+= / Ctrl+- / Ctrl+0 zoom the window on Windows and Linux', async () =
   await expect.poll(zoom).toBe(4)
   const width = await page.evaluate(() => innerWidth)
   for (const control of [
-    page.getByRole('banner').getByRole('button', { name: 'New environment' }),
+    page.getByRole('banner').getByRole('button', { name: 'New', exact: true }),
     page.getByRole('button', { name: 'More for STRIPE_SECRET_KEY' }),
   ]) {
     const box = (await control.boundingBox())!

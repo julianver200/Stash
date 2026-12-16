@@ -81,7 +81,6 @@ import { localDateString } from '../../../shared/stats/overview'
 import { useVaultStore, type EditTarget } from '../stores/useVaultStore'
 
 const HIDDEN = 'Hidden · type to replace'
-const NO_PROJECT = 'none'
 
 interface Secret {
   value: string
@@ -974,10 +973,12 @@ function NoteEditor({ id, projectId }: { id?: string; projectId?: string }) {
   const m = items.find((x) => x.id === id)
   const projects = items.filter((x) => x.kind === 'project')
   const [title, setTitle] = useState(m?.title ?? '')
-  const [pid, setPid] = useState(projectId ?? m?.projectId ?? '')
+  const initialPid = useRef(projectId ?? m?.projectId ?? (!id ? (projects[0]?.id ?? '') : ''))
+  const [pid, setPid] = useState(initialPid.current)
   const [body, setBody] = useState('')
   const [orig, setOrig] = useState<string | null>(id ? null : '')
   const [err, setErr] = useState<string | null>(null)
+  const [projErr, setProjErr] = useState<string | null>(null)
   // The body reveal's failure is the form's, not the title's (#8); Try again bumps `tries`.
   const [revealErr, setRevealErr] = useState<string | null>(null)
   const [tries, setTries] = useState(0)
@@ -1007,17 +1008,29 @@ function NoteEditor({ id, projectId }: { id?: string; projectId?: string }) {
     }
   }, [id, tries])
   const dirty =
-    title !== (m?.title ?? '') || pid !== (m?.projectId ?? '') || (orig !== null && body !== orig)
+    title !== (m?.title ?? '') || pid !== initialPid.current || (orig !== null && body !== orig)
   useEffect(() => setDirty(dirty), [dirty, setDirty])
 
   async function save() {
-    if (!title.trim()) return showErrors(form.current, () => setErr('Name the note.'))
+    const titleErr = title.trim() ? null : 'Name the note.'
+    const pErr = pid
+      ? null
+      : projects.length === 0
+        ? 'Create a project first.'
+        : 'Choose a project.'
+    if (titleErr || pErr) {
+      return showErrors(form.current, () => {
+        setErr(titleErr)
+        setProjErr(pErr)
+      })
+    }
     setErr(null)
+    setProjErr(null)
     const r = await run(async () => {
       const r = await api.noteSave({
         ...(id ? { id } : {}),
         title: title.trim(),
-        projectId: pid || null,
+        projectId: pid,
         ...(orig === null || body !== orig ? { body } : {}),
       })
       if (r.ok) await load()
@@ -1060,17 +1073,25 @@ function NoteEditor({ id, projectId }: { id?: string; projectId?: string }) {
           <label htmlFor="nproj" className="flabel">
             Project
           </label>
-          {/* A Select item can't hold '': "None" is the sentinel 'none', and pid stays '' for it. */}
           <Select
-            value={pid || NO_PROJECT}
-            onValueChange={(v) => setPid(v === NO_PROJECT ? '' : v)}
+            value={pid || undefined}
+            onValueChange={(v) => {
+              setPid(v)
+              setProjErr(null)
+            }}
+            disabled={projects.length === 0}
           >
-            <SelectTrigger id="nproj">
-              <SelectValue />
+            <SelectTrigger
+              id="nproj"
+              aria-invalid={projErr ? true : undefined}
+              aria-describedby={projErr ? 'nproj-err' : undefined}
+            >
+              <SelectValue
+                placeholder={projects.length === 0 ? 'Create a project first' : 'Choose a project'}
+              />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value={NO_PROJECT}>None</SelectItem>
                 {projects.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
                     {p.name}
@@ -1079,6 +1100,11 @@ function NoteEditor({ id, projectId }: { id?: string; projectId?: string }) {
               </SelectGroup>
             </SelectContent>
           </Select>
+          {projErr ? (
+            <span className="errt" id="nproj-err">
+              {projErr}
+            </span>
+          ) : null}
         </div>
       </div>
       <Tabs defaultValue="edit" className="min-h-0 flex-1 gap-3">

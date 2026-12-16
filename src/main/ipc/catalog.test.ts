@@ -67,7 +67,7 @@ const VALID: Record<ChannelName, unknown> = {
   'entry:reveal': { id: U, field: 'password' },
   'entry:copy': { id: U, field: 'value', key: 'API_KEY' },
   'login:save': { title: 'GitHub' },
-  'note:save': { title: 'Runbook' },
+  'note:save': { title: 'Runbook', projectId: U },
   'project:save': { name: 'acme-api' },
   'env:save': { projectId: U, name: 'qa', rows: [{ key: 'A', value: '1' }] },
   'env:paste-preview': { text: 'A=1' },
@@ -237,6 +237,19 @@ describe('v1.1 and v1.2 schema extensions', () => {
   it('allows app:quit in every state (AC-81) and includes event:vault-health-updated', () => {
     expect(CHANNELS['app:quit'].states).toEqual(ANY)
     expect(EVENTS).toContain('event:vault-health-updated')
+  })
+
+  it('requires projectId on note:save create, forbids null, and allows checklist updates by id', () => {
+    expect(CHANNELS['note:save'].input.safeParse({ title: 'Runbook', projectId: U }).success).toBe(
+      true,
+    )
+    expect(CHANNELS['note:save'].input.safeParse({ title: 'Runbook' }).success).toBe(false)
+    expect(
+      CHANNELS['note:save'].input.safeParse({ title: 'Runbook', projectId: null }).success,
+    ).toBe(false)
+    expect(
+      CHANNELS['note:save'].input.safeParse({ id: U, title: 'Runbook', body: 'x' }).success,
+    ).toBe(true)
   })
 
   it('validates history restore and delete fields and indices', () => {

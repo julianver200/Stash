@@ -6,7 +6,7 @@ import { makeVault, tamper } from '../db/fixtures/build'
 import { openVault } from '../db/open'
 import { checkHeaderMac, closeVault, readAllMeta, readSecret } from '../db/repo'
 import { ItemStore } from './store'
-import { uuidToBytes } from './items'
+import { NoteMeta, uuidToBytes } from './items'
 
 function opened() {
   const v = makeVault()
@@ -166,23 +166,52 @@ describe('logins and notes (AC-32)', () => {
     })
   })
 
-  it('a note links to a project; null unlinks; an unknown project is NOT_FOUND', () => {
-    const { store } = opened()
+  it('a note requires a project on create, links to a project, and legacy standalone notes stay readable', () => {
+    const v = opened()
+    const { store } = v
     const pid = store.saveProject({ name: 'p' })
+    const pid2 = store.saveProject({ name: 'q' })
+    expect(code(() => store.saveNote({ title: 'Orphan', body: '# Hi' }))).toBe('INVALID_INPUT')
     const nid = store.saveNote({ title: 'Runbook', projectId: pid, body: '# Hi' })
     expect(store.list().find((m) => m.id === nid)?.projectId).toBe(pid)
-    store.saveNote({ id: nid, title: 'Runbook', projectId: null })
-    expect(store.list().find((m) => m.id === nid)?.projectId).toBeUndefined()
+    store.saveNote({ id: nid, title: 'Runbook', projectId: pid2 })
+    expect(store.list().find((m) => m.id === nid)?.projectId).toBe(pid2)
     expect(store.readSecret(nid)).toEqual({ body: '# Hi' })
     expect(code(() => store.saveNote({ title: 'x', projectId: crypto.randomUUID() }))).toBe(
       'NOT_FOUND',
     )
+
+    // Legacy standalone note (no projectId) on disk loads and can still be updated by id.
+    const legacyId = crypto.randomUUID()
+    const ts = new Date().toISOString()
+    ;(
+      store as unknown as {
+        write: (id: string, meta: unknown, secret: object) => void
+      }
+    ).write(
+      legacyId,
+      NoteMeta.parse({ kind: 'note', title: 'Legacy', createdAt: ts, updatedAt: ts }),
+      {
+        body: '- [ ] item',
+      },
+    )
+    closeVault(v.h)
+    const r = reopen(v.path, v.dek)
+    expect(r.store.list().find((m) => m.id === legacyId)).toMatchObject({
+      kind: 'note',
+      title: 'Legacy',
+    })
+    expect(r.store.readSecret(legacyId)).toEqual({ body: '- [ ] item' })
+    r.store.saveNote({ id: legacyId, title: 'Legacy', body: '- [x] item' })
+    expect(r.store.readSecret(legacyId)).toEqual({ body: '- [x] item' })
+    closeVault(r.h)
   })
 
   it('the list never carries a secret field', () => {
     const { store } = opened()
+    const pid = store.saveProject({ name: 'p' })
     store.saveLogin({ title: 'GitHub', password: 'hunter2', notes: 'pin 1234' })
-    store.saveNote({ title: 'n', body: 'body text' })
+    store.saveNote({ title: 'n', projectId: pid, body: 'body text' })
     const json = JSON.stringify(store.list())
     for (const s of ['hunter2', 'pin 1234', 'body text', 'password', '"body"', '"values"']) {
       expect(json).not.toContain(s)
@@ -518,16 +547,30 @@ describe('delete with undo (AC-22)', () => {
     expect(readAllMeta(v.h)).toHaveLength(0)
   })
 
-  it('deleting a project takes its environments and keeps its notes, unlinked', () => {
+  it('deleting a project takes its environments and notes together, and undo restores all of them', () => {
     const v = withTimers()
     const pid = v.store.saveProject({ name: 'acme' })
     const nid = v.store.saveNote({ title: 'Runbook', projectId: pid, body: 'b' })
     v.store.deleteProject(pid)
+    expect(v.store.list().every((m) => Boolean(m.voidUntil))).toBe(true)
+    v.store.undoDelete([pid])
+    expect(v.store.list().every((m) => !m.voidUntil)).toBe(true)
+    v.store.deleteProject(pid)
     v.t.advance(8000)
-    const list = v.store.list()
-    expect(list.some((m) => m.kind === 'project' || m.kind === 'environment')).toBe(false)
-    expect(list.find((m) => m.id === nid)?.projectId).toBeUndefined()
-    expect(v.store.readSecret(nid)).toEqual({ body: 'b' })
+    expect(v.store.list()).toHaveLength(0)
+    expect(readAllMeta(v.h)).toHaveLength(0)
+    expect(code(() => v.store.readSecret(nid))).toBe('NOT_FOUND')
+  })
+
+  it('absorbing a pending note delete does not cancel an unrelated entry in the same delete batch', () => {
+    const v = withTimers()
+    const lid = v.store.saveLogin({ title: 'KeepUntilTimer', password: 'x' })
+    const pid = v.store.saveProject({ name: 'acme' })
+    const nid = v.store.saveNote({ title: 'Runbook', projectId: pid, body: 'b' })
+    v.store.deleteEntries([lid, nid])
+    v.store.deleteProject(pid)
+    v.t.advance(8000)
+    expect(v.store.list().some((m) => m.id === lid || m.id === pid || m.id === nid)).toBe(false)
   })
 
   it('the last environment of a project cannot be deleted', () => {

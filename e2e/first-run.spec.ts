@@ -42,9 +42,10 @@ test('first run: password, tuning, code, confirm, empty vault', async () => {
   await confirmGroups(page, groups)
   await page.getByRole('heading', { name: 'Overview' }).waitFor()
   await expect(page.getByText('Your vault is empty.')).toBeVisible()
-  for (const a of ['New login', 'Paste .env', 'New note']) {
+  for (const a of ['New login', 'Paste .env']) {
     await expect(page.getByRole('button', { name: a })).toBeVisible()
   }
+  await expect(page.getByRole('button', { name: 'New note' })).toHaveCount(0)
   await expectAccessible(page, 'empty vault')
   expect(existsSync(join(userData, 'vault.db'))).toBe(true)
   await app.close()

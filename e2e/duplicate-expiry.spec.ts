@@ -56,14 +56,16 @@ test('duplicate logins/notes/environments and expiry badges + health drilldowns'
   await page.getByRole('button', { name: 'Copy password', exact: true }).first().click()
   expect(await clip(app)).toBe('portal-secret-999')
 
-  // Create Secure Note and duplicate via ListPane context menu (AC-61).
-  await nav.getByRole('button', { name: 'Secure Notes' }).click()
-  await page.getByRole('banner').getByRole('button', { name: 'New note' }).click()
+  // Create project and project Secure Note, then duplicate via ListPane context menu (AC-61).
+  await nav.getByRole('button', { name: 'All entries' }).click()
+  await newProject(page, 'billing-svc')
+  await page.getByRole('banner').getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Note' }).click()
   await page.getByLabel('Title').fill('Incident Checklist')
   await page.getByPlaceholder('Write in Markdown…').fill('- Verify logs')
   await page.getByRole('button', { name: 'Save' }).click()
   await page.getByRole('heading', { name: 'Incident Checklist', level: 1 }).waitFor()
-  await nav.getByRole('button', { name: 'Secure Notes' }).click()
+  await openProject(page, 'billing-svc')
   await page.getByRole('option', { name: /Incident Checklist/ }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Duplicate' }).click()
   await expect(page.getByLabel('Title')).toHaveValue('Incident Checklist (copy)')
@@ -72,8 +74,7 @@ test('duplicate logins/notes/environments and expiry badges + health drilldowns'
   await page.getByRole('heading', { name: 'Incident Checklist (copy)', level: 1 }).waitFor()
 
   // Project environment with KEY expiry and Duplicate environment dialog (AC-62, AC-64, AC-65).
-  await nav.getByRole('button', { name: 'All entries' }).click()
-  await newProject(page, 'billing-svc')
+  await openProject(page, 'billing-svc')
   await page.getByRole('option', { name: /Environment: staging\b/ }).click()
   await editEnv(page)
   await page.getByRole('button', { name: 'Add key' }).click()

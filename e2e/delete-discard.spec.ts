@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { expectAccessible } from './a11y'
 import { launch } from './helpers'
-import { PASSWORD, createVault, lockVault, newLogin, shot, unlock } from './journeys'
+import { PASSWORD, createVault, lockVault, newLogin, newProject, shot, unlock } from './journeys'
 
 // PRD P3-14 (AC-22): delete an entry, see the VOID stamp, undo within 8 s; a lock inside the
 // window completes the delete.
@@ -123,10 +123,12 @@ test('New in the header asks before leaving an edited note', async () => {
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1440, height: 900 })
   await createVault(page)
-  await page.getByRole('button', { name: 'Secure Notes' }).click()
-  await page.getByRole('banner').getByRole('button', { name: 'New note' }).click()
+  await newProject(page, 'acme-api')
+  await page.getByRole('banner').getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Note' }).click()
   await page.getByLabel('Title').fill('Draft')
-  await page.getByRole('banner').getByRole('button', { name: 'New note' }).click()
+  await page.getByRole('banner').getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Note' }).click()
   const ask = page.getByRole('alertdialog')
   await expect(ask).toContainText('Discard changes?')
   await ask.getByRole('button', { name: 'Keep editing' }).click()

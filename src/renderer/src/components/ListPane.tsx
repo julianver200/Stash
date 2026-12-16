@@ -5,7 +5,6 @@ import {
   ChevronDown,
   Clock,
   Copy,
-  FileText,
   Filter,
   FilterX,
   FolderOpen,
@@ -63,7 +62,6 @@ export const VIEW_TITLE = {
   recent: 'Recent',
   all: 'All entries',
   login: 'Logins',
-  note: 'Secure Notes',
   projects: 'Projects',
   project: 'Project',
 } as const
@@ -90,7 +88,15 @@ export function useRows(): Row[] {
     if (q.trim()) return search(items, q, chips)
     const base = listView(items, { view, projectId: projectId ?? undefined })
     const by: SortKey = sort ?? (view === 'recent' ? 'activity' : 'name')
-    return sortRows(applyFilters(base, items, filters), items, by)
+    const sorted = sortRows(applyFilters(base, items, filters), items, by)
+    if (view === 'project' && by === 'name') {
+      // Keep environments A-Z ahead of project notes A-Z so the project page stays grouped.
+      return [
+        ...sorted.filter((r) => r.meta.kind === 'environment'),
+        ...sorted.filter((r) => r.meta.kind !== 'environment'),
+      ]
+    }
+    return sorted
   }, [items, view, projectId, q, chips, filters, sort])
 }
 
@@ -232,6 +238,9 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
   const projEnvs = s.items.filter(
     (m) => m.kind === 'environment' && m.projectId === s.projectId && !m.voidUntil,
   )
+  const projNotes = s.items.filter(
+    (m) => m.kind === 'note' && m.projectId === s.projectId && !m.voidUntil,
+  )
   const keysIn = (envs: typeof projEnvs) => envs.reduce((n, e) => n + (e.keys?.length ?? 0), 0)
   const projKeys = keysIn(projEnvs)
   const projProdKeys = keysIn(projEnvs.filter(isProdEnv))
@@ -242,7 +251,6 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
         recent: 'Entries you added, edited, or copied, newest first.',
         all: 'Every login, environment, and note in the vault.',
         login: 'Saved sign-ins. Enter copies the password.',
-        note: 'Secure notes, written in Markdown.',
         projects: '',
         project: '',
       }[s.view]
@@ -343,6 +351,7 @@ export function ListPane({ onPrimary }: { onPrimary: (r: Row) => void }) {
               value={projProdKeys}
               tone={projProdKeys > 0 ? 'prod' : 'ink'}
             />
+            <Figure size="headline" label="Notes" value={projNotes.length} />
           </FigureRow>
         ) : (
           <p className="vsub">{subtitle}</p>
@@ -598,13 +607,6 @@ function EmptyList() {
       label: 'New login',
       target: { kind: 'login' },
     },
-    note: {
-      icon: FileText,
-      title: 'No notes yet.',
-      why: 'Secure notes you write show up here.',
-      label: 'New note',
-      target: { kind: 'note' },
-    },
   } as const
   const next = NEXT[view as keyof typeof NEXT] ?? NEXT.all
   return (
@@ -640,7 +642,7 @@ export function VaultEmpty() {
     <EmptyState
       icon={Inbox}
       title="Your vault is empty."
-      description="Add a login, paste a project's .env, or write a note to get started."
+      description="Add a login or paste a project's .env to get started."
     >
       <Button variant="default" onClick={() => startEdit({ kind: 'login' })}>
         <Plus aria-hidden="true" />
@@ -649,10 +651,6 @@ export function VaultEmpty() {
       <Button onClick={() => startEdit({ kind: 'paste' })}>
         <Plus aria-hidden="true" />
         Paste .env
-      </Button>
-      <Button onClick={() => startEdit({ kind: 'note' })}>
-        <Plus aria-hidden="true" />
-        New note
       </Button>
     </EmptyState>
   )

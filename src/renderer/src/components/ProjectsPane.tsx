@@ -46,10 +46,16 @@ export function ProjectsPane({
   const load = useVaultStore((s) => s.load)
   const remove = useVaultStore((s) => s.remove)
   // The alert keeps the last project while it animates closed, so the title never reads "Delete ?".
-  // The key count is snapshotted when Delete is chosen, so it holds while the project is removed.
-  const [del, setDel] = useState<{ id: string; name?: string; keys: number } | null>(null)
+  // The key and note counts are snapshotted when Delete is chosen, so they hold while the project is removed.
+  const [del, setDel] = useState<{
+    id: string
+    name?: string
+    keys: number
+    notes: number
+  } | null>(null)
   const [delOpen, setDelOpen] = useState(false)
   const delKeys = del?.keys ?? 0
+  const delNotes = del?.notes ?? 0
   // No trigger owns this alert (it opens from a context menu), so it returns focus itself.
   const delReturn = useRef<HTMLElement | null>(null)
 
@@ -62,6 +68,8 @@ export function ProjectsPane({
     )
   const envsOf = (pid: string) =>
     items.filter((m) => m.kind === 'environment' && m.projectId === pid && !m.voidUntil)
+  const notesOf = (pid: string) =>
+    items.filter((m) => m.kind === 'note' && m.projectId === pid && !m.voidUntil)
   const keysIn = (envs: ReturnType<typeof envsOf>) =>
     envs.reduce((n, e) => n + (e.keys?.length ?? 0), 0)
 
@@ -103,6 +111,7 @@ export function ProjectsPane({
           <ul className={nav ? 'entering' : undefined} aria-label="Projects">
             {projects.map((p) => {
               const envs = envsOf(p.id)
+              const notes = notesOf(p.id)
               const keys = keysIn(envs)
               // Every project starts with a prod environment; the tag marks one whose prod holds keys.
               const prod = keysIn(envs.filter((e) => isProd(e.name))) > 0
@@ -135,6 +144,12 @@ export function ProjectsPane({
                         <span className="meta">
                           <Figure value={envs.length} /> {unit(envs.length, 'environment')} ·{' '}
                           <Figure value={keys} /> {unit(keys, 'key')}
+                          {notes.length > 0 ? (
+                            <>
+                              {' '}
+                              · <Figure value={notes.length} /> {unit(notes.length, 'note')}
+                            </>
+                          ) : null}
                         </span>
                         <span>{prod ? <Badge variant="env-prod">prod</Badge> : null}</span>
                         <span />
@@ -152,7 +167,7 @@ export function ProjectsPane({
                         <ContextMenuItem
                           variant="destructive"
                           onSelect={() => {
-                            setDel({ id: p.id, name: p.name, keys })
+                            setDel({ id: p.id, name: p.name, keys, notes: notes.length })
                             setDelOpen(true)
                           }}
                         >
@@ -180,8 +195,18 @@ export function ProjectsPane({
               Delete {del?.name}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Its environments and their <Figure value={delKeys} /> {unit(delKeys, 'key')} go with
-              it. Its notes are kept. You can undo for 8 s.
+              {delNotes > 0 ? (
+                <>
+                  Its environments, their <Figure value={delKeys} /> {unit(delKeys, 'key')}, and{' '}
+                  <Figure value={delNotes} /> {unit(delNotes, 'note')} go with it. You can undo for
+                  8 s.
+                </>
+              ) : (
+                <>
+                  Its environments and their <Figure value={delKeys} /> {unit(delKeys, 'key')} go
+                  with it. You can undo for 8 s.
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

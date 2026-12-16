@@ -352,7 +352,7 @@ export function search(
 
 // ---- list views (no query) ----
 
-export type View = 'overview' | 'recent' | 'all' | 'login' | 'note' | 'projects' | 'project'
+export type View = 'overview' | 'recent' | 'all' | 'login' | 'projects' | 'project'
 export const RECENT_COUNT = 8
 
 const ms = (iso?: string) => (iso ? Date.parse(iso) || 0 : 0)
@@ -379,10 +379,12 @@ export function listView(items: readonly Meta[], v: { view: View; projectId?: st
       return rows(live)
     case 'login':
       return rows(live.filter((m) => m.kind === 'login'))
-    case 'note':
-      return rows(live.filter((m) => m.kind === 'note'))
     case 'project':
-      return rows(live.filter((m) => m.kind === 'environment' && m.projectId === v.projectId))
+      return rows(
+        live.filter(
+          (m) => (m.kind === 'environment' || m.kind === 'note') && m.projectId === v.projectId,
+        ),
+      )
   }
 }
 

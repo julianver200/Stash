@@ -39,8 +39,6 @@ export const UNDO_MS = 8000
 
 interface PendingDelete {
   ids: string[]
-  /** Notes whose project goes with this delete: unlinked, never deleted (AC-37). */
-  unlink: string[]
   until: number
   timer: unknown
 }
@@ -70,7 +68,7 @@ export interface SaveLoginInput {
 export interface SaveNoteInput {
   id?: string
   title: string
-  projectId?: string | null
+  projectId?: string
   body?: string
 }
 
@@ -404,14 +402,14 @@ export class ItemStore {
   }
 
   saveNote(input: SaveNoteInput): string {
+    const prev = input.id ? this.expect(input.id, 'note') : null
+    if (!prev && !input.projectId) throw new AppError('INVALID_INPUT')
     if (input.projectId) {
       this.expect(input.projectId, 'project')
       if (this.pending.has(input.projectId)) throw new AppError('NOT_FOUND')
     }
     const ts = this.now().toISOString()
-    const prev = input.id ? this.expect(input.id, 'note') : null
-    const projectId =
-      input.projectId === null ? undefined : (input.projectId ?? prev?.projectId ?? undefined)
+    const projectId = input.projectId ?? prev?.projectId
     const meta = NoteMeta.parse({
       kind: 'note',
       title: input.title.trim(),
@@ -560,6 +558,9 @@ export class ItemStore {
     if (it.damaged) throw new AppError('CORRUPT_ENTRY')
     const m = it.meta
     if (m.kind !== 'login' && m.kind !== 'note') throw new AppError('INVALID_INPUT')
+    if (m.kind === 'note' && m.projectId && this.pending.has(m.projectId)) {
+      throw new AppError('NOT_FOUND')
+    }
     const titleTaken = (candidate: string) =>
       [...this.items.values()].some(
         (x) => !x.damaged && x.meta.kind === m.kind && sameName(x.meta.title, candidate),
@@ -827,9 +828,12 @@ export class ItemStore {
       const m = this.get(id)
       if (!m) throw new AppError(this.items.has(id) ? 'CORRUPT_ENTRY' : 'NOT_FOUND')
       if (m.kind !== 'login' && m.kind !== 'note') throw new AppError('INVALID_INPUT')
+      if (m.kind === 'note' && m.projectId && this.pending.has(m.projectId)) {
+        throw new AppError('NOT_FOUND')
+      }
       if (this.pending.has(id)) throw new AppError('NOT_FOUND')
     }
-    this.schedule(ids, [])
+    this.schedule(ids)
     return { undoSeconds: UNDO_MS / 1000 }
   }
 
@@ -844,11 +848,11 @@ export class ItemStore {
         !this.pending.has(k),
     )
     if (remaining.length <= 1) throw new AppError('LAST_ENVIRONMENT')
-    this.schedule([id], [])
+    this.schedule([id])
     return { undoSeconds: UNDO_MS / 1000 }
   }
 
-  /** The project and its environments go together; its notes are kept and unlinked. */
+  /** The project, its environments, and its notes delete together in one 8 s undo group. */
   deleteProject(id: string): { undoSeconds: number } {
     this.expect(id, 'project')
     if (this.pending.has(id)) throw new AppError('NOT_FOUND')
@@ -859,16 +863,16 @@ export class ItemStore {
       if (it.meta.kind === 'environment' && it.meta.projectId === id) envs.push(k)
       if (it.meta.kind === 'note' && it.meta.projectId === id) notes.push(k)
     }
-    // Absorb this project's pending environment deletes into one group, so undoing any part
-    // restores the whole project and no environment can be left pointing at a deleted project.
-    for (const e of envs) {
-      const g = this.pending.get(e)
-      if (g) {
-        this.timers.clearTimer(g.timer)
-        for (const x of g.ids) this.pending.delete(x)
-      }
+    // Absorb this project's pending environment and note deletes into one group, so undoing any
+    // part restores the whole project and no child can be left pointing at a deleted project.
+    for (const child of [...envs, ...notes]) {
+      const g = this.pending.get(child)
+      if (!g) continue
+      this.pending.delete(child)
+      g.ids = g.ids.filter((x) => x !== child)
+      if (g.ids.length === 0) this.timers.clearTimer(g.timer)
     }
-    this.schedule([id, ...envs], notes)
+    this.schedule([id, ...envs, ...notes])
     return { undoSeconds: UNDO_MS / 1000 }
   }
 
@@ -894,8 +898,8 @@ export class ItemStore {
     }
   }
 
-  private schedule(ids: string[], unlink: string[]): void {
-    const p: PendingDelete = { ids, unlink, until: Date.now() + UNDO_MS, timer: null }
+  private schedule(ids: string[]): void {
+    const p: PendingDelete = { ids, until: Date.now() + UNDO_MS, timer: null }
     p.timer = this.timers.setTimer(() => {
       try {
         this.commit(p)
@@ -910,15 +914,7 @@ export class ItemStore {
 
   private commit(p: PendingDelete): void {
     if (!p.ids.every((id) => this.pending.get(id) === p)) return
-    const ts = this.now().toISOString()
     this.atomically(() => {
-      for (const nid of p.unlink) {
-        const n = this.get(nid)
-        if (n?.kind !== 'note') continue
-        const { projectId: _gone, ...rest } = n
-        void _gone
-        this.write(nid, NoteMeta.parse({ ...rest, updatedAt: ts }), null)
-      }
       deleteItems(this.h, p.ids.map(uuidToBytes))
     })
     for (const id of p.ids) {
